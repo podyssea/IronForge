@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { displayWeight, SessionRecord, WeightUnit, weightUnitLabel, Workout } from "../domain/training";
+import { SessionRecord, WeightUnit, Workout } from "../domain/training";
 import {
   addBackfillSet,
   BackfillDraftUpdateError,
@@ -135,7 +135,6 @@ export function MissedWorkoutFlow({ workouts, records, weightUnit, storageError,
         records={visiblePreviousRecords}
         totalRecordCount={records.length}
         search={search}
-        weightUnit={weightUnit}
         onSearch={(value) => {
           setSearch(value);
           setVisibleCount(12);
@@ -160,7 +159,10 @@ function SourceTypeTabs({ selected, onSelect }: { selected: SourceType; onSelect
 }
 
 function PlannedWorkoutSources({ workouts, onChoose }: { workouts: readonly Workout[]; onChoose: (workout: Workout) => void }) {
-  return <View>{workouts.map((workout, index) => (
+  if (workouts.every((workout) => workout.exercises.length === 0)) {
+    return <Text style={styles.helper}>No planned workouts have exercises yet. Choose a previous workout.</Text>;
+  }
+  return <View>{workouts.map((workout, index) => workout.exercises.length > 0 && (
     <SourceRow
       key={workout.id}
       eyebrow={`DAY ${index + 1}`}
@@ -175,13 +177,12 @@ type PreviousWorkoutSourcesProps = {
   records: readonly SessionRecord[];
   totalRecordCount: number;
   search: string;
-  weightUnit: WeightUnit;
   onSearch: (value: string) => void;
   onShowMore: () => void;
   onChoose: (record: SessionRecord) => void;
 };
 
-function PreviousWorkoutSources({ records, totalRecordCount, search, weightUnit, onSearch, onShowMore, onChoose }: PreviousWorkoutSourcesProps) {
+function PreviousWorkoutSources({ records, totalRecordCount, search, onSearch, onShowMore, onChoose }: PreviousWorkoutSourcesProps) {
   return <View>
     <TextInput accessibilityLabel="Search previous workouts" value={search} onChangeText={onSearch} placeholder="Search title or YYYY-MM-DD" placeholderTextColor="#687067" style={styles.search} />
     {records.length ? records.map((record) => (
@@ -189,7 +190,7 @@ function PreviousWorkoutSources({ records, totalRecordCount, search, weightUnit,
         key={record.id}
         eyebrow={formatRecordDate(record)}
         title={record.workoutTitle.split(" · ").pop() ?? record.workoutTitle}
-        detail={`${completedSetCount(record)} completed sets · ${record.volume === null ? "volume unavailable" : `${displayWeight(record.volume, weightUnit).toLocaleString()} ${weightUnitLabel(weightUnit)}`}`}
+        detail={`${completedSetCount(record)} completed sets`}
         onPress={() => onChoose(record)}
       />
     )) : (
