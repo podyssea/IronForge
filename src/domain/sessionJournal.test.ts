@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareSessionExercises, deleteSessionRecord, exerciseVolume, formatDuration, groupRecordsByWeek, recentSixWeekRecords, renameSessionExercise } from "./sessionJournal";
+import { compareSessionExercises, deleteSessionRecord, formatDuration, groupRecordsByWeek, recentSixWeekRecords, renameSessionExercise } from "./sessionJournal";
 import { completeActiveSession, initialFourDaySplit, startActiveSession } from "./training";
 
 function completedRecord(weight: number, reps: number, start: string, finish: string, notes = "") {
@@ -18,28 +18,22 @@ describe("workout journal", () => {
     expect(formatDuration(record.durationSeconds)).toBe("65m 30s");
   });
 
-  it("reports completed exercise volume and ignores skipped sets", () => {
-    const record = completedRecord(40, 8, "2026-01-01T10:00:00.000Z", "2026-01-01T11:00:00.000Z");
-    record.exercises[0].sets[1] = { weight: 100, reps: 10, completed: false };
-    expect(exerciseVolume(record.exercises[0])).toBe(320);
-  });
-
-  it("keeps volume and rep comparisons unavailable when reps were not tracked", () => {
+  it("compares weight without a rep count when reps were not tracked", () => {
     const exercise = initialFourDaySplit()[0].exercises[0];
     const current = { ...exercise, sets: Array.from({ length: 3 }, () => ({ weight: 80, reps: null, completed: true })) };
     const previous = { ...exercise, sets: Array.from({ length: 3 }, () => ({ weight: 75, reps: null, completed: true })) };
     const newer = { id: "newer-summary", completedAt: "2026-01-08T10:00:00.000Z", workoutTitle: "Upper", exerciseLogFormat: "exercise-summary-v1" as const, exercises: [current], volume: null };
     const older = { id: "older-summary", completedAt: "2026-01-01T10:00:00.000Z", workoutTitle: "Upper", exerciseLogFormat: "exercise-summary-v1" as const, exercises: [previous], volume: null };
 
-    expect(exerciseVolume(current)).toBeNull();
-    expect(compareSessionExercises(newer, [newer, older]).get(exercise.id)).toMatchObject({ previousFound: true, weightChange: 5, repChange: null, volumeChange: null });
+    expect(compareSessionExercises(newer, [newer, older]).get(exercise.id)).toEqual({ exerciseId: exercise.id, previousFound: true, weightChange: 5, repChange: null });
   });
 
-  it("compares performance with the preceding matching session", () => {
+  it("compares completed weights and reps with the preceding matching session", () => {
     const older = completedRecord(40, 8, "2026-01-01T10:00:00.000Z", "2026-01-01T11:00:00.000Z");
     const newer = completedRecord(42.5, 9, "2026-01-08T10:00:00.000Z", "2026-01-08T11:00:00.000Z");
+    newer.exercises[0].sets[1] = { weight: 100, reps: 10, completed: false };
     const comparison = compareSessionExercises(newer, [newer, older]).get("incline-smith");
-    expect(comparison).toMatchObject({ previousFound: true, weightChange: 2.5, repChange: 1, volumeChange: 62.5 });
+    expect(comparison).toEqual({ exerciseId: "incline-smith", previousFound: true, weightChange: 2.5, repChange: 1 });
   });
 
   it("compares with the chronological predecessor when input is shuffled", () => {

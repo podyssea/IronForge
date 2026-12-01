@@ -6,7 +6,6 @@ export type ExerciseComparison = {
   previousFound: boolean;
   weightChange: number;
   repChange: number | null;
-  volumeChange: number | null;
 };
 
 export function compareSessionExercises(record: SessionRecord, records: SessionRecord[]): Map<string, ExerciseComparison> {
@@ -19,22 +18,13 @@ export function compareSessionExercises(record: SessionRecord, records: SessionR
     const previousLatest = previous ? latestCompletedSet(previous) : undefined;
     const currentTracked = latestTrackedCompletedSet(exercise);
     const previousTracked = previous ? latestTrackedCompletedSet(previous) : undefined;
-    const currentVolume = exerciseVolume(exercise);
-    const previousVolume = previous ? exerciseVolume(previous) : null;
     return [exercise.id, {
       exerciseId: exercise.id,
       previousFound: Boolean(previous && previousLatest),
       weightChange: (currentLatest?.weight ?? 0) - (previousLatest?.weight ?? 0),
       repChange: currentTracked && previousTracked ? currentTracked.reps - previousTracked.reps : null,
-      volumeChange: currentVolume !== null && previousVolume !== null ? currentVolume - previousVolume : null,
     }];
   }));
-}
-
-export function exerciseVolume(exercise: Exercise): number | null {
-  const completed = exercise.sets.filter(isCompletedSet);
-  if (completed.some((set) => !hasTrackedReps(set))) return null;
-  return completed.filter(isCompletedValidSet).reduce((total, set) => total + set.weight * set.reps, 0);
 }
 
 export function formatDuration(seconds?: number): string {

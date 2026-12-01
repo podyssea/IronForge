@@ -1,7 +1,41 @@
 import { describe, expect, it } from "vitest";
 import { calculateDeadliftPlan, DEADLIFT_REP_SCHEMES, deadliftWarmup } from "./deadlift";
-import { addExerciseToWorkoutDraft, addWorkoutExercise, applySessionPerformance, applyTrainingPhase, applyWarmupLoads, applyWorkingLoadPreservingWarmups, completeActiveSession, completeExerciseSummary, createCustomExercise, displayExerciseWeight, displayWeight, editWorkoutRoutine, exercisesMissingLoadingType, generateFromStyle, initialFourDaySplit, isExerciseSummarySessionComplete, isSessionComplete, moveWorkoutExercise, performedExercise, progression, removeExerciseFromWorkoutDraft, removeWorkoutExercise, reopenExerciseSummary, repeatExerciseSummarySession, repeatSessionFromRecord, replaceExerciseInWorkoutDraft, replaceWorkoutExercise, resizeActiveExerciseSets, sessionVolume, setValidationError, startActiveSession, startDeloadExerciseSummarySession, startDeloadSession, startExerciseSummarySession, storedExerciseWeight, storedWeight, toggleWorkoutSuperset, updateExercisePrescription, updateExerciseSet, updateExerciseSummary, workingSets } from "./training";
+import { addExerciseToWorkoutDraft, addWorkoutExercise, applySessionPerformance, applyTrainingPhase, applyWarmupLoads, applyWorkingLoadPreservingWarmups, completeActiveSession, completeExerciseSummary, createCustomExercise, displayExerciseWeight, displayWeight, editWorkoutRoutine, exercisesMissingLoadingType, fillManualSplitDays, generateFromStyle, initialFourDaySplit, isExerciseSummarySessionComplete, isSessionComplete, MANUAL_SPLIT_DAY_COUNT, moveWorkoutExercise, performedExercise, progression, removeExerciseFromWorkoutDraft, removeWorkoutExercise, reopenExerciseSummary, repeatExerciseSummarySession, repeatSessionFromRecord, replaceExerciseInWorkoutDraft, replaceWorkoutExercise, resizeActiveExerciseSets, sessionVolume, setValidationError, startActiveSession, startDeloadExerciseSummarySession, startDeloadSession, startExerciseSummarySession, storedExerciseWeight, storedWeight, toggleWorkoutSuperset, updateExercisePrescription, updateExerciseSet, updateExerciseSummary, workingSets } from "./training";
 import { getExerciseDefinition } from "./exerciseLibrary";
+
+describe("manual workout split", () => {
+  it("keeps existing workouts and adds empty days with unique IDs", () => {
+    const existing = initialFourDaySplit().slice(0, 3);
+    existing[0] = { ...existing[0], id: "manual-day-4" };
+
+    const workouts = fillManualSplitDays(existing);
+
+    expect(workouts).toHaveLength(MANUAL_SPLIT_DAY_COUNT);
+    expect(workouts.slice(0, 3)).toEqual(existing);
+    expect(workouts[3]).toMatchObject({ title: "Day 4", exercises: [] });
+    expect(new Set(workouts.map((workout) => workout.id)).size).toBe(4);
+    expect(fillManualSplitDays(workouts)).toBe(workouts);
+  });
+
+  it("keeps extra legacy workouts in storage when only four days are shown", () => {
+    const existing = generateFromStyle(6, []);
+
+    expect(fillManualSplitDays(existing)).toBe(existing);
+  });
+
+  it("can clear a day and then add a different exercise", () => {
+    const [day, otherDay] = initialFourDaySplit();
+    const single = { ...day, exercises: day.exercises.slice(0, 1) };
+    const replacement = getExerciseDefinition("barbell-bench")!;
+
+    const cleared = editWorkoutRoutine([single, otherDay], day.id, { type: "remove", exerciseId: single.exercises[0].id }, []);
+    const rebuilt = editWorkoutRoutine(cleared, day.id, { type: "add", exercise: replacement }, []);
+
+    expect(cleared[0].exercises).toEqual([]);
+    expect(rebuilt[0].exercises.map((exercise) => exercise.id)).toEqual([replacement.id]);
+    expect(rebuilt[1]).toBe(otherDay);
+  });
+});
 
 describe("program generation", () => {
   it.each([2, 3, 4, 5])("builds a %i-day program", (days) => {

@@ -50,7 +50,6 @@ export function WorkoutSetupScreen({
   />;
 
   return <View style={styles.setup}>
-    <Text accessibilityRole="header" style={styles.title}>{workout.title.split(" · ").pop()}</Text>
     {workouts.length > 1 && <View accessibilityRole="tablist" style={styles.days}>
       {workouts.map((day, index) => {
         const selected = index === selectedWorkoutIndex;
@@ -112,8 +111,7 @@ export function WorkoutSetupScreen({
 
 const styles = StyleSheet.create({
   setup: { marginTop: 24 },
-  title: { color: "#f8faf5", fontSize: 34, fontWeight: "800" },
-  days: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 12 },
+  days: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   day: { flexGrow: 1, minWidth: 44, minHeight: 44, paddingHorizontal: 6, paddingVertical: 6, borderRadius: 7, alignItems: "center", justifyContent: "center", backgroundColor: "#1a1f1a" },
   dayText: { color: "#aab3a7", fontSize: 12, fontWeight: "800" },
   selectedDay: { backgroundColor: "#d8ff38" },

@@ -23,6 +23,16 @@ describe("offline backup", () => {
     expect(() => restoreBackupJson(JSON.stringify({ format: "other" }))).toThrow("not a valid GymJournal backup");
   });
 
+  it("preserves an empty routine day and the workout history", () => {
+    const state = createDefaultAppState();
+    state.workouts[0] = { ...state.workouts[0], exercises: [] };
+
+    const { state: restored } = restoreBackupJson(createBackupJson(state));
+
+    expect(restored.workouts[0]).toEqual(state.workouts[0]);
+    expect(restored.records).toEqual(restoreBackupJson(createBackupJson(createDefaultAppState())).state.records);
+  });
+
   it("round-trips the exact performed date for a backfilled workout", () => {
     const state = createDefaultAppState();
     const parsed = parsePastCalendarDate("2026-07-10", new Date("2026-07-29T12:00:00.000Z"));

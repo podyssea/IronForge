@@ -5,7 +5,6 @@ type RoutineExerciseRowProps = {
   name: string;
   position: number;
   isOpen: boolean;
-  canDelete: boolean;
   canMoveUp: boolean;
   canMoveDown: boolean;
   onReveal: (open: boolean) => void;
@@ -30,7 +29,7 @@ const HOLD_DELAY = 350;
 const TOUCH_SLOP = 8;
 
 export function RoutineExerciseRow({
-  name, position, isOpen, canDelete, canMoveUp, canMoveDown, onReveal, onReplace, onDelete,
+  name, position, isOpen, canMoveUp, canMoveDown, onReveal, onReplace, onDelete,
   onMove, onDragStart, onDragMove, onDragEnd,
 }: RoutineExerciseRowProps) {
   const touch = useRef<Touch | null>(null);
@@ -110,8 +109,7 @@ export function RoutineExerciseRow({
       <Pressable accessibilityRole="button" accessibilityLabel={`Replace ${name}`} onPress={onReplace} style={styles.replace}>
         <Text style={styles.actionText}>Replace</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${name}`} accessibilityState={{ disabled: !canDelete }}
-        disabled={!canDelete} onPress={onDelete} style={[styles.delete, !canDelete && styles.disabled]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${name}`} onPress={onDelete} style={styles.delete}>
         <Text style={styles.actionText}>Delete</Text>
       </Pressable>
     </View>}
@@ -120,14 +118,14 @@ export function RoutineExerciseRow({
       accessibilityLabel={`${position}. ${name}`}
       accessibilityActions={[
         { name: "replace", label: "Replace exercise" },
-        ...(canDelete ? [{ name: "delete", label: "Delete exercise" }] : []),
+        { name: "delete", label: "Delete exercise" },
         ...(canMoveUp ? [{ name: "moveUp", label: "Move up" }] : []),
         ...(canMoveDown ? [{ name: "moveDown", label: "Move down" }] : []),
       ]}
       onAccessibilityAction={({ nativeEvent: { actionName } }) => {
         switch (actionName) {
           case "replace": onReplace(); break;
-          case "delete": if (canDelete) onDelete(); break;
+          case "delete": onDelete(); break;
           case "moveUp": if (canMoveUp) onMove(-1); break;
           case "moveDown": if (canMoveDown) onMove(1); break;
         }
@@ -158,6 +156,5 @@ const styles = StyleSheet.create({
   actions: { position: "absolute", top: 0, right: 0, bottom: 0, width: ACTION_WIDTH, flexDirection: "row" },
   replace: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: "#344328" },
   delete: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: "#8d3029" },
-  disabled: { backgroundColor: "#3d2421" },
   actionText: { color: "#f8faf5", fontSize: 14, fontWeight: "800" },
 });

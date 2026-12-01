@@ -45,6 +45,7 @@ export type Workout = { id: string; title: string; focus: string; exercises: Exe
 export type SessionRecord = { id: string; sourceWorkoutId?: string; startedAt?: string; completedAt: string; performedOn?: CalendarDate; entryMode?: "backfill"; durationSeconds?: number; notes?: string; deload?: boolean; readiness?: ReadinessCheckIn & { score: number; level: ReadinessAdjustment["level"] }; workoutTitle: string; exercises: Exercise[]; exerciseLogFormat?: ExerciseLogFormat; volume: number | null };
 export type ActiveSession = { id: string; workoutId: string; workoutTitle: string; focus: string; startedAt: string; notes: string; focusedExerciseId?: string; deload?: boolean; readiness?: ReadinessCheckIn & { score: number; level: ReadinessAdjustment["level"] }; estimatedDurationMinutes?: [number, number]; strengthPriority?: string; exercises: Exercise[]; exerciseLogFormat?: ExerciseLogFormat };
 export type TrainingPhase = "strength" | "hypertrophy" | "deload";
+export const MANUAL_SPLIT_DAY_COUNT = 4;
 type SeedExercise = Omit<Exercise, "sets">;
 const DEADLIFT_RAMP_PERCENTAGES = [0.6, 0.675, 0.75, 0.825, 0.9, 1] as const;
 
@@ -99,6 +100,18 @@ export function initialFourDaySplit(): Workout[] {
 
 export function buildSplit(days: number): Workout[] {
   return generateFromStyle(days, []);
+}
+
+export function fillManualSplitDays(workouts: Workout[]): Workout[] {
+  if (workouts.length >= MANUAL_SPLIT_DAY_COUNT) return workouts;
+
+  const days = [...workouts];
+  for (let slot = 1; days.length < MANUAL_SPLIT_DAY_COUNT; slot += 1) {
+    const id = `manual-day-${slot}`;
+    if (days.some((day) => day.id === id)) continue;
+    days.push({ id, title: `Day ${days.length + 1}`, focus: "Manual workout", exercises: [] });
+  }
+  return days;
 }
 
 export function generateFromStyle(days: number, existing: Workout[]): Workout[] {
@@ -815,8 +828,8 @@ function prepareDraftExercise(exercise: Exercise): Exercise {
   return exercise.id === CONVENTIONAL_DEADLIFT_ID ? normalized : applyWarmupLoads(normalized);
 }
 
-export function removeExerciseFromWorkoutDraft(workout: Workout, exerciseId: string): Workout {
-  if (workout.exercises.length <= 1 || !workout.exercises.some((exercise) => exercise.id === exerciseId)) return workout;
+export function removeExerciseFromWorkoutDraft(workout: Workout, exerciseId: string, { allowEmpty = false } = {}): Workout {
+  if ((!allowEmpty && workout.exercises.length <= 1) || !workout.exercises.some((exercise) => exercise.id === exerciseId)) return workout;
   return {
     ...workout,
     exercises: normalizeSupersetPairs(workout.exercises.filter((exercise) => exercise.id !== exerciseId)),
@@ -860,7 +873,7 @@ export function editWorkoutRoutine(workouts: Workout[], workoutId: string, edit:
     case "replace":
       return replaceWorkoutExercise(workouts, workoutId, edit.exerciseId, edit.exercise, records);
     case "remove":
-      return removeWorkoutExercise(workouts, workoutId, edit.exerciseId);
+      return workouts.map((workout) => workout.id === workoutId ? removeExerciseFromWorkoutDraft(workout, edit.exerciseId, { allowEmpty: true }) : workout);
     case "move":
       return workouts.map((workout) => workout.id === workoutId ? moveWorkoutExercise(workout, edit.exerciseId, edit.direction) : workout);
     case "reorder":

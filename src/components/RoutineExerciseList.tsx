@@ -133,7 +133,6 @@ export function RoutineExerciseList({
             name={exercise.name}
             position={positions.get(exercise.id) ?? 1}
             isOpen={openExerciseId === exercise.id}
-            canDelete={exercises.length > 1}
             canMoveUp={index > 0}
             canMoveDown={index < blocks.length - 1}
             onReveal={(open) => onReveal(open ? exercise.id : null)}
