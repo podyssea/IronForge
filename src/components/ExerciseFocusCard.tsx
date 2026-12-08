@@ -2,7 +2,7 @@ import { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { displayExerciseWeight, exerciseWeightLabel, Exercise, ExerciseSummaryChanges, storedExerciseWeight, WeightUnit } from "../domain/training";
 import { getExerciseDefinition } from "../domain/exerciseLibrary";
-import { calculateDeadliftPlan, CONVENTIONAL_DEADLIFT_ID, DEADLIFT_BAR_KG, DEADLIFT_LOAD_STEP_KG, DEADLIFT_REP_SCHEMES, deadliftWeightPerSide, isDeadliftWorkingWeight } from "../domain/deadlift";
+import { calculateDeadliftPlan, CONVENTIONAL_DEADLIFT_ID, DEADLIFT_BAR_KG, DEADLIFT_LOAD_STEP_KG, DEADLIFT_REP_SCHEMES, deadliftWeightPerSide, isDeadliftWorkingWeight, MAX_DEADLIFT_LOAD_KG } from "../domain/deadlift";
 import { NumberPicker } from "./NumberPicker";
 
 type ExerciseFocusCardProps = {
@@ -84,13 +84,12 @@ export function ExerciseFocusCard({ exercise, position, total, weightUnit, deloa
   </View>;
 }
 
-function nearbyDeadliftWeights(weight: number) {
-  if (!isDeadliftWorkingWeight(weight)) return [];
-  return [-2, -1, 0, 1, 2]
-    .map((step) => weight + step * DEADLIFT_LOAD_STEP_KG)
-    .filter(isDeadliftWorkingWeight)
-    .map((value) => ({ value, label: String(value) }));
-}
+const DEADLIFT_WEIGHT_OPTIONS = Array.from({
+  length: (MAX_DEADLIFT_LOAD_KG - DEADLIFT_BAR_KG) / DEADLIFT_LOAD_STEP_KG + 1,
+}, (_, index) => {
+  const value = DEADLIFT_BAR_KG + index * DEADLIFT_LOAD_STEP_KG;
+  return { value, label: String(value) };
+});
 
 function DeadliftCalculator({ inputs, plan, deload, onChange }: {
   inputs: Exercise["deadliftCalculator"];
@@ -114,7 +113,7 @@ function DeadliftCalculator({ inputs, plan, deload, onChange }: {
     </View>
     <Text style={styles.controlLabel}>COMPLETED TRIPLE · TOTAL WEIGHT</Text>
     <NumberPicker label="Completed set of 3 in kg total, 5 kg increments" value={reference ?? 0}
-      options={nearbyDeadliftWeights(reference ?? 0)} valueLabel={reference === undefined ? "Enter triple weight" : `${reference} kg × 3`}
+      options={DEADLIFT_WEIGHT_OPTIONS} valueLabel={reference === undefined ? "Choose triple weight" : `${reference} kg × 3`}
       customPlaceholder="e.g. 160 kg total" allowCustom validateCustom={isDeadliftWorkingWeight}
       onChange={(referenceTripleKg) => onChange({ deadliftCalculator: { referenceTripleKg } })} />
     <Text style={styles.plateLoad}>{DEADLIFT_BAR_KG} kg bar included · {DEADLIFT_LOAD_STEP_KG} kg total steps</Text>

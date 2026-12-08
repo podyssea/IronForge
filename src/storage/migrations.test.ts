@@ -213,7 +213,7 @@ describe("storage migrations", () => {
 
     const migrated = migrateStoredState({ schemaVersion: 15, workouts, records: [record], program: currentProgram, activeSession, coachingProfile: DEFAULT_COACHING_PROFILE, coachingDecisions: [], settings: DEFAULT_APP_SETTINGS, temporaryPlans: [], previousRoutine: null });
 
-    expect(CURRENT_SCHEMA_VERSION).toBe(16);
+    expect(CURRENT_SCHEMA_VERSION).toBe(19);
     expect(migrated?.activeSession?.exerciseLogFormat).toBe("legacy-set-v1");
     expect(migrated?.records[0].exerciseLogFormat).toBe("legacy-set-v1");
     expect(migrated?.records[0].exercises).toEqual(record.exercises);

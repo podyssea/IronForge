@@ -1,6 +1,6 @@
 import { ReactNode, useMemo } from "react";
 import { Alert, LayoutChangeEvent, Pressable, StyleSheet, Text, View } from "react-native";
-import { displayExerciseWeight, exerciseWeightLabel, Exercise, isThreeByThreeExercise, isWorkingSet, LoadingType, progression, setValidationError, SetLog, storedExerciseWeight, WeightUnit, workingSetStartIndex } from "../domain/training";
+import { displayExerciseWeight, exerciseWeightLabel, Exercise, isThreeByThreeExercise, isWorkingSet, LoadingType, progression, setValidationError, SetLog, storedExerciseWeight, exerciseWeightOptions, WeightUnit, workingSetStartIndex } from "../domain/training";
 import { getExerciseDefinition } from "../domain/exerciseLibrary";
 import { NumberOption, NumberPicker } from "./NumberPicker";
 
@@ -53,7 +53,7 @@ export function ExerciseCard({ exercise, number, editable, onChange, onReplace, 
   const isThreeByThree = isThreeByThreeExercise(exercise);
   const displayUnit: WeightUnit = isThreeByThree ? "kg" : weightUnit;
   const maximumSelectableReps = definition?.modality === "isolation" ? 20 : definition?.modality === "compound" ? (exercise.programmedWorkingSets ? 12 : 10) : 12;
-  const weightOptions = useMemo(() => buildWeightOptions(exercise, displayUnit), [exercise.sets, exercise.lastWeight, exercise.loadIncrement, exercise.loadingType, displayUnit]);
+  const weightOptions = useMemo(() => exerciseWeightOptions(exercise, displayUnit), [exercise.sets, exercise.lastWeight, exercise.loadIncrement, exercise.loadingType, displayUnit]);
   const deadliftWeightOptions = useMemo(() => buildDeadliftWeightOptions(exercise.lastWeight, exercise), [exercise.lastWeight, exercise.id]);
   const warmupGuidance = WARMUP_GUIDANCE[exercise.id];
   const restLabel = exercise.restSeconds ? exercise.restSecondsMax && exercise.restSecondsMax !== exercise.restSeconds
@@ -87,15 +87,6 @@ const WARMUP_GUIDANCE: Record<string, string> = {
   "back-squat": "Start with 5–8 min of easy movement, ankle and hip mobility, and bodyweight squats. The calculated sets below then ramp you to the working weight while you practice depth and bracing.",
   "belt-squat": "5 min easy movement, then knee and hip mobility plus 2–3 light belt-squat sets through a controlled full range. Increase load only when the movement feels stable.",
 };
-
-function buildWeightOptions(exercise: Exercise, unit: WeightUnit): NumberOption[] {
-  const maximumStored = Math.max(exercise.loadingType === "plate-loaded" ? 600 : 300, exercise.lastWeight + storedExerciseWeight(20, exercise, unit));
-  const maximumDisplayed = Math.ceil(displayExerciseWeight(maximumStored, exercise, unit));
-  const displayedStep = 5;
-  const values = Array.from({ length: Math.floor(maximumDisplayed / displayedStep) + 1 }, (_, index) => storedExerciseWeight(index * displayedStep, exercise, unit));
-  exercise.sets.forEach((set) => { if (!values.includes(set.weight)) values.push(set.weight); });
-  return values.sort((a, b) => a - b).map((value) => ({ value, label: String(displayExerciseWeight(value, exercise, unit)) }));
-}
 
 function buildDeadliftWeightOptions(currentWeight: number, exercise: Exercise): NumberOption[] {
   const maximum = Math.max(300, currentWeight + 50);

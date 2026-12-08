@@ -6,6 +6,7 @@ import {
   BackfillDraftUpdateError,
   calendarDateForRecord,
   createWorkoutBackfillDraft,
+  dateWithCalendarParts,
   parsePastCalendarDate,
   removeBackfillSet,
   Result,
@@ -15,6 +16,7 @@ import {
   WorkoutBackfillDraft,
 } from "../domain/workoutBackfill";
 import { MissedWorkoutEditor } from "./MissedWorkoutEditor";
+import { NumberPicker } from "./NumberPicker";
 
 type MissedWorkoutFlowProps = {
   workouts: readonly Workout[];
@@ -119,7 +121,17 @@ export function MissedWorkoutFlow({ workouts, records, weightUnit, storageError,
   return <View>
     <Pressable accessibilityRole="button" onPress={onCancel} style={styles.back}><Text style={styles.backText}>← BACK TO HISTORY</Text></Pressable>
     <Text style={styles.kicker}>MISSED WORKOUT</Text><Text accessibilityRole="header" style={styles.title}>When did you train?</Text><Text style={styles.helper}>Choose the real workout date, then copy a known workout.</Text>
-    <View style={styles.dateBlock}><Text style={styles.label}>WORKOUT DATE · YYYY-MM-DD</Text><TextInput accessibilityLabel="Workout date, year month day" value={dateText} onChangeText={(value) => { setDateText(value); setErrorMessage(undefined); }} onBlur={() => { const result = parsePastCalendarDate(dateText); if (!result.ok) setErrorMessage(result.error.message); }} keyboardType="numbers-and-punctuation" maxLength={10} style={styles.dateInput} /><Text style={styles.resolvedDate}>{formatDateText(dateText)}</Text><View style={styles.quickDates}><DateShortcut label="YESTERDAY" value={calendarDateOffset(-1)} onChoose={(value) => { setDateText(value); setErrorMessage(undefined); }} /><DateShortcut label="TODAY" value={calendarDateOffset(0)} onChoose={(value) => { setDateText(value); setErrorMessage(undefined); }} /></View>{storageError ? <Text style={styles.storageWarning}>Storage previously failed. Saving will retry before this workout closes.</Text> : null}{errorMessage ? <Text accessibilityLiveRegion="assertive" style={styles.error}>{errorMessage}</Text> : null}</View>
+    <View style={styles.dateBlock}>
+      <Text style={styles.label}>WORKOUT DATE</Text>
+      <WorkoutDateSelectors value={dateText} onChange={(value) => { setDateText(value); setErrorMessage(undefined); }} />
+      <Text style={styles.resolvedDate}>{formatDateText(dateText)}</Text>
+      <View style={styles.quickDates}>
+        <DateShortcut label="YESTERDAY" value={calendarDateOffset(-1)} onChoose={(value) => { setDateText(value); setErrorMessage(undefined); }} />
+        <DateShortcut label="TODAY" value={calendarDateOffset(0)} onChoose={(value) => { setDateText(value); setErrorMessage(undefined); }} />
+      </View>
+      {storageError && <Text style={styles.storageWarning}>Storage previously failed. Saving will retry before this workout closes.</Text>}
+      {errorMessage && <Text accessibilityLiveRegion="assertive" style={styles.error}>{errorMessage}</Text>}
+    </View>
     <Text style={styles.section}>START FROM</Text>
     <SourceTypeTabs
       selected={sourceType}
@@ -144,6 +156,30 @@ export function MissedWorkoutFlow({ workouts, records, weightUnit, storageError,
       />
     )}
   </View>;
+}
+
+function WorkoutDateSelectors({ value, onChange }: { value: string; onChange: (date: string) => void }) {
+  const today = new Date();
+  const currentYear = today.getFullYear();
+  const [year, month, day] = value.split("-").map(Number);
+  const isThisYear = year === currentYear;
+  const isThisMonth = isThisYear && month === today.getMonth() + 1;
+  const months = Array.from({ length: isThisYear ? today.getMonth() + 1 : 12 }, (_, index) => ({
+    value: index + 1, label: new Date(year, index, 1).toLocaleDateString(undefined, { month: "short" }),
+  }));
+  const days = Array.from({ length: isThisMonth ? today.getDate() : new Date(year, month, 0).getDate() },
+    (_, index) => ({ value: index + 1, label: String(index + 1) }));
+  const years = Array.from({ length: Math.min(50, currentYear - 99) }, (_, index) => ({
+    value: currentYear - index, label: String(currentYear - index),
+  }));
+  return (
+    <View style={styles.dateSelectors}>
+      <NumberPicker label="Workout day" value={day} options={days} onChange={(day) => onChange(dateWithCalendarParts(value, { day }, today))} />
+      <NumberPicker label="Workout month" value={month} options={months} onChange={(month) => onChange(dateWithCalendarParts(value, { month }, today))} />
+      <NumberPicker label="Workout year" value={year} options={years} onChange={(year) => onChange(dateWithCalendarParts(value, { year }, today))}
+        allowCustom customPlaceholder="Earlier year" validateCustom={(year) => Number.isInteger(year) && year >= 100 && year <= currentYear} />
+    </View>
+  );
 }
 
 type SourceType = "planned" | "history";
@@ -211,5 +247,5 @@ function formatDateText(value: string): string { const parsed = parsePastCalenda
 function formatRecordDate(record: SessionRecord): string { const value = calendarDateForRecord(record); if (!value) return "DATE UNAVAILABLE"; const [year, month, day] = value.split("-").map(Number); return new Date(year, month - 1, day).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" }).toUpperCase(); }
 
 const styles = StyleSheet.create({
-  back: { minHeight: 44, alignSelf: "flex-start", justifyContent: "center", marginTop: 10 }, backText: { color: "#d8ff38", fontSize: 9, fontWeight: "900", letterSpacing: .7 }, kicker: { color: "#8d958c", fontSize: 9, fontWeight: "900", letterSpacing: 1.1, marginTop: 14 }, title: { color: "#f8faf5", fontSize: 28, fontWeight: "900", marginTop: 4 }, helper: { color: "#aab3a7", fontSize: 12, lineHeight: 18, marginTop: 6 }, dateBlock: { backgroundColor: "#1a1f1a", borderRadius: 9, padding: 13, marginTop: 17 }, label: { color: "#90988e", fontSize: 8, fontWeight: "900", letterSpacing: .8 }, dateInput: { minHeight: 48, borderRadius: 7, borderWidth: 1, borderColor: "#566052", backgroundColor: "#151915", color: "#f5f7f2", fontSize: 18, fontWeight: "900", letterSpacing: 1, paddingHorizontal: 12, marginTop: 7 }, resolvedDate: { color: "#dce1db", fontSize: 11, marginTop: 8 }, quickDates: { flexDirection: "row", gap: 8, marginTop: 10 }, quickDate: { minHeight: 44, flex: 1, borderRadius: 7, borderWidth: 1, borderColor: "#626b5f", alignItems: "center", justifyContent: "center" }, quickDateText: { color: "#d8ff38", fontSize: 9, fontWeight: "900" }, storageWarning: { color: "#d7c788", fontSize: 10, lineHeight: 15, marginTop: 8 }, error: { color: "#e28b7d", fontSize: 10, lineHeight: 15, fontWeight: "700", marginTop: 8 }, section: { color: "#90988e", fontSize: 9, fontWeight: "900", letterSpacing: 1, marginTop: 22, marginBottom: 7 }, tabs: { flexDirection: "row", backgroundColor: "#1a1f1a", borderRadius: 8, padding: 4, gap: 4 }, tab: { minHeight: 44, flex: 1, borderRadius: 6, alignItems: "center", justifyContent: "center" }, tabActive: { backgroundColor: "#d8ff38" }, tabText: { color: "#a2aba0", fontSize: 10, fontWeight: "900" }, tabTextActive: { color: "#15190f" }, search: { minHeight: 48, borderRadius: 8, borderWidth: 1, borderColor: "#566052", color: "#f5f7f2", paddingHorizontal: 12, fontSize: 13, marginTop: 10 }, sourceRow: { minHeight: 70, backgroundColor: "#1a1f1a", borderRadius: 9, padding: 13, marginTop: 9, flexDirection: "row", alignItems: "center" }, pressed: { opacity: .72 }, sourceCopy: { flex: 1, paddingRight: 8 }, sourceEyebrow: { color: "#d8ff38", fontSize: 8, fontWeight: "900", letterSpacing: .7 }, sourceTitle: { color: "#eff2ed", fontSize: 15, fontWeight: "800", marginTop: 3 }, sourceDetail: { color: "#858d83", fontSize: 10, marginTop: 4 }, arrow: { color: "#d8ff38", fontSize: 20, fontWeight: "800" }, empty: { backgroundColor: "#1a1f1a", borderRadius: 9, padding: 18, marginTop: 10 }, emptyTitle: { color: "#f4f6f1", fontSize: 15, fontWeight: "800" }, emptyText: { color: "#8d958b", fontSize: 11, lineHeight: 17, marginTop: 6 }, more: { minHeight: 44, borderRadius: 7, borderWidth: 1, borderColor: "#626b5f", alignItems: "center", justifyContent: "center", marginTop: 10 }, moreText: { color: "#d8ff38", fontSize: 9, fontWeight: "900" },
+  back: { minHeight: 44, alignSelf: "flex-start", justifyContent: "center", marginTop: 10 }, backText: { color: "#d8ff38", fontSize: 9, fontWeight: "900", letterSpacing: .7 }, kicker: { color: "#8d958c", fontSize: 9, fontWeight: "900", letterSpacing: 1.1, marginTop: 14 }, title: { color: "#f8faf5", fontSize: 28, fontWeight: "900", marginTop: 4 }, helper: { color: "#aab3a7", fontSize: 12, lineHeight: 18, marginTop: 6 }, dateBlock: { backgroundColor: "#1a1f1a", borderRadius: 9, padding: 13, marginTop: 17 }, label: { color: "#90988e", fontSize: 8, fontWeight: "900", letterSpacing: .8 }, dateSelectors: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8, marginTop: 6 }, resolvedDate: { color: "#dce1db", fontSize: 11, marginTop: 8 }, quickDates: { flexDirection: "row", gap: 8, marginTop: 10 }, quickDate: { minHeight: 44, flex: 1, borderRadius: 7, borderWidth: 1, borderColor: "#626b5f", alignItems: "center", justifyContent: "center" }, quickDateText: { color: "#d8ff38", fontSize: 9, fontWeight: "900" }, storageWarning: { color: "#d7c788", fontSize: 10, lineHeight: 15, marginTop: 8 }, error: { color: "#e28b7d", fontSize: 10, lineHeight: 15, fontWeight: "700", marginTop: 8 }, section: { color: "#90988e", fontSize: 9, fontWeight: "900", letterSpacing: 1, marginTop: 22, marginBottom: 7 }, tabs: { flexDirection: "row", backgroundColor: "#1a1f1a", borderRadius: 8, padding: 4, gap: 4 }, tab: { minHeight: 44, flex: 1, borderRadius: 6, alignItems: "center", justifyContent: "center" }, tabActive: { backgroundColor: "#d8ff38" }, tabText: { color: "#a2aba0", fontSize: 10, fontWeight: "900" }, tabTextActive: { color: "#15190f" }, search: { minHeight: 48, borderRadius: 8, borderWidth: 1, borderColor: "#566052", color: "#f5f7f2", paddingHorizontal: 12, fontSize: 13, marginTop: 10 }, sourceRow: { minHeight: 70, backgroundColor: "#1a1f1a", borderRadius: 9, padding: 13, marginTop: 9, flexDirection: "row", alignItems: "center" }, pressed: { opacity: .72 }, sourceCopy: { flex: 1, paddingRight: 8 }, sourceEyebrow: { color: "#d8ff38", fontSize: 8, fontWeight: "900", letterSpacing: .7 }, sourceTitle: { color: "#eff2ed", fontSize: 15, fontWeight: "800", marginTop: 3 }, sourceDetail: { color: "#858d83", fontSize: 10, marginTop: 4 }, arrow: { color: "#d8ff38", fontSize: 20, fontWeight: "800" }, empty: { backgroundColor: "#1a1f1a", borderRadius: 9, padding: 18, marginTop: 10 }, emptyTitle: { color: "#f4f6f1", fontSize: 15, fontWeight: "800" }, emptyText: { color: "#8d958b", fontSize: 11, lineHeight: 17, marginTop: 6 }, more: { minHeight: 44, borderRadius: 7, borderWidth: 1, borderColor: "#626b5f", alignItems: "center", justifyContent: "center", marginTop: 10 }, moreText: { color: "#d8ff38", fontSize: 9, fontWeight: "900" },
 });

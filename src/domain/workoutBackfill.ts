@@ -46,6 +46,16 @@ export function calendarDateForRecord(record: SessionRecord): CalendarDate | nul
   return Number.isNaN(completedAt.getTime()) ? null : localCalendarDate(completedAt) as CalendarDate;
 }
 
+export function dateWithCalendarParts(value: string, patch: { year?: number; month?: number; day?: number }, today = new Date()): string {
+  const [selectedYear, selectedMonth, selectedDay] = value.split("-").map(Number);
+  const year = patch.year ?? selectedYear;
+  const month = Math.min(patch.month ?? selectedMonth, year === today.getFullYear() ? today.getMonth() + 1 : 12);
+  const lastDay = year === today.getFullYear() && month === today.getMonth() + 1
+    ? today.getDate()
+    : new Date(year, month, 0).getDate();
+  return localCalendarDate(new Date(year, month - 1, Math.min(lastDay, patch.day ?? selectedDay)));
+}
+
 export function compatibleCompletedAt(performedOn: CalendarDate): string {
   const [year, month, day] = performedOn.split("-").map(Number);
   return new Date(year, month - 1, day, 12, 0, 0, 0).toISOString();
@@ -184,7 +194,7 @@ function compareRecords(left: SessionRecord, right: SessionRecord, order: "newes
 }
 
 function localCalendarDate(value: Date): string {
-  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
+  return `${String(value.getFullYear()).padStart(4, "0")}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
 }
 
 function isCalendarDate(value: string): boolean {

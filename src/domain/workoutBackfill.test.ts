@@ -5,6 +5,7 @@ import {
   calendarDateForRecord,
   compatibleCompletedAt,
   createWorkoutBackfillDraft,
+  dateWithCalendarParts,
   finalizeWorkoutBackfill,
   insertSessionRecord,
   parsePastCalendarDate,
@@ -34,6 +35,13 @@ describe("missed workout backfill", () => {
     expect(parsePastCalendarDate("24-11-2026", today)).toMatchObject({ ok: false, error: { code: "INVALID_DATE_FORMAT" } });
     expect(parsePastCalendarDate("2026-11-25", today)).toMatchObject({ ok: false, error: { code: "FUTURE_DATE" } });
     expect(parsePastCalendarDate("2026-11-24", today)).toEqual({ ok: true, value: "2026-11-24" });
+  });
+
+  it("keeps a date selector in bounds when changing months or years", () => {
+    expect(dateWithCalendarParts("2026-01-31", { month: 2 }, today)).toBe("2026-02-28");
+    expect(dateWithCalendarParts("2024-02-29", { year: 2025 }, today)).toBe("2025-02-28");
+    expect(dateWithCalendarParts("2025-12-31", { year: 2026 }, today)).toBe("2026-11-24");
+    expect(dateWithCalendarParts("2026-01-31", { year: 999 }, today)).toBe("0999-01-31");
   });
 
   it("preserves a date-only value independently from its compatibility timestamp", () => {
