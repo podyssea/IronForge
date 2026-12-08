@@ -1,4 +1,5 @@
 import type { ExerciseDefinition } from "./exerciseLibrary";
+import type { PlanWorkout } from "./hybridPlan";
 import { calculateDeadliftPlan, CONVENTIONAL_DEADLIFT_ID, DEADLIFT_BAR_KG, deadliftLoadAtOrBelow, isDeadliftCalculatorInput, isDeadliftWorkingWeight, MAX_DEADLIFT_PLANNED_REPS, type DeadliftCalculatorInput } from "./deadlift";
 
 export type WeightUnit = "kg" | "lb";
@@ -42,8 +43,8 @@ export type Exercise = {
 };
 
 export type Workout = { id: string; title: string; focus: string; exercises: Exercise[]; estimatedDurationMinutes?: [number, number]; strengthPriority?: string };
-export type SessionRecord = { id: string; sourceWorkoutId?: string; startedAt?: string; completedAt: string; performedOn?: CalendarDate; entryMode?: "backfill"; durationSeconds?: number; notes?: string; deload?: boolean; readiness?: ReadinessCheckIn & { score: number; level: ReadinessAdjustment["level"] }; workoutTitle: string; exercises: Exercise[]; exerciseLogFormat?: ExerciseLogFormat; volume: number | null };
-export type ActiveSession = { id: string; workoutId: string; workoutTitle: string; focus: string; startedAt: string; notes: string; focusedExerciseId?: string; deload?: boolean; readiness?: ReadinessCheckIn & { score: number; level: ReadinessAdjustment["level"] }; estimatedDurationMinutes?: [number, number]; strengthPriority?: string; exercises: Exercise[]; exerciseLogFormat?: ExerciseLogFormat };
+export type SessionRecord = { id: string; sourceWorkoutId?: string; startedAt?: string; completedAt: string; performedOn?: CalendarDate; entryMode?: "backfill"; durationSeconds?: number; notes?: string; deload?: boolean; readiness?: ReadinessCheckIn & { score: number; level: ReadinessAdjustment["level"] }; workoutTitle: string; exercises: Exercise[]; exerciseLogFormat?: ExerciseLogFormat; volume: number | null; plan?: PlanWorkout };
+export type ActiveSession = { id: string; workoutId: string; workoutTitle: string; focus: string; startedAt: string; notes: string; focusedExerciseId?: string; deload?: boolean; readiness?: ReadinessCheckIn & { score: number; level: ReadinessAdjustment["level"] }; estimatedDurationMinutes?: [number, number]; strengthPriority?: string; exercises: Exercise[]; exerciseLogFormat?: ExerciseLogFormat; plan?: PlanWorkout };
 export type TrainingPhase = "strength" | "hypertrophy" | "deload";
 export const MANUAL_SPLIT_DAY_COUNT = 4;
 type SeedExercise = Omit<Exercise, "sets">;
@@ -602,6 +603,7 @@ export function completeActiveSession(session: ActiveSession, now = new Date()):
     deload: session.deload,
     readiness: session.readiness,
     workoutTitle: session.workoutTitle,
+    ...(session.plan && { plan: session.plan }),
     exerciseLogFormat: session.exerciseLogFormat ?? "legacy-set-v1",
     exercises: session.exercises.map((exercise) => {
       if (summaryFormat) {
@@ -929,6 +931,16 @@ export function storedExerciseWeight(displayedWeight: number, exercise: Pick<Exe
   if (exercise.id && isThreeByThreeExercise({ id: exercise.id })) return Math.max(20, storedWeight(displayedWeight, "kg") * 2 + 20);
   const weightKg = storedWeight(displayedWeight, unit);
   return exercise.loadingType ? weightKg * 2 : weightKg;
+}
+
+export function exerciseWeightOptions(exercise: Exercise, unit: WeightUnit) {
+  const maximumStored = Math.min(2000, Math.max(exercise.loadingType === "plate-loaded" ? 600 : 300, exercise.lastWeight + storedExerciseWeight(20, exercise, unit)));
+  const maximumDisplayed = Math.ceil(displayExerciseWeight(maximumStored, exercise, unit));
+  const displayedStep = 5;
+  const values = new Set(Array.from({ length: Math.floor(maximumDisplayed / displayedStep) + 1 },
+    (_, index) => storedExerciseWeight(index * displayedStep, exercise, unit)));
+  exercise.sets.forEach((set) => values.add(set.weight));
+  return [...values].sort((a, b) => a - b).map((value) => ({ value, label: String(displayExerciseWeight(value, exercise, unit)) }));
 }
 
 export function exerciseWeightLabel(exercise: Pick<Exercise, "loadingType"> & Partial<Pick<Exercise, "id">>, unit: WeightUnit): string {

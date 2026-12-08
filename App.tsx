@@ -5,7 +5,9 @@ import { ActiveSession, addWorkoutExercise, applySessionPerformance, applyWarmup
 import { ExerciseDefinition } from "./src/domain/exerciseLibrary";
 import { deleteSessionRecord, renameSessionExercise } from "./src/domain/sessionJournal";
 import { HistoryScreen } from "./src/screens/HistoryScreen";
+import { HybridPlanScreen } from "./src/screens/HybridPlanScreen";
 import { WorkoutScreen } from "./src/screens/WorkoutScreen";
+import { advanceStage, assignPlanWorkout, createEnrollment, creditBackfilledWorkout, planWeek, primaryRunCount, returnToStage, SATURDAY_STAGES, setPlanRunCompleted, toggleAccessorySet, type HybridPlanState, type PlanEnrollment, type RunSlot } from "./src/domain/hybridPlan";
 import { AppState, loadAppState, saveAppState } from "./src/storage/appStorage";
 import { AppSettings, DEFAULT_APP_SETTINGS, normalizeProgramPreferences, PreviousRoutine, ProgramPreferences } from "./src/storage/migrations";
 import { CoachingDecision, CoachingProfile, DEFAULT_COACHING_PROFILE, fixedTrainingProfile } from "./src/domain/coaching";
@@ -13,8 +15,9 @@ import type { TemporaryTrainingPlan } from "./src/domain/temporaryPlan";
 import type { RoutineScroll } from "./src/components/RoutineExerciseList";
 import { finalizeWorkoutBackfill, insertSessionRecord, SaveBackfillResult, sortSessionRecords, WorkoutBackfillDraft } from "./src/domain/workoutBackfill";
 
-const APP_VIEWS = ["log", "history"] as const;
+const APP_VIEWS = ["log", "plan", "history"] as const;
 type AppView = typeof APP_VIEWS[number];
+const EMPTY_HYBRID_PLAN: HybridPlanState = { enrollments: [], runs: [] };
 
 export default function App() {
   const [workouts, setWorkouts] = useState<Workout[]>(initialFourDaySplit);
@@ -33,6 +36,9 @@ export default function App() {
   const [deloadWorkoutIds, setDeloadWorkoutIds] = useState<Set<string>>(() => new Set());
   const [temporaryPlans, setTemporaryPlans] = useState<TemporaryTrainingPlan[]>([]);
   const [previousRoutine, setPreviousRoutine] = useState<PreviousRoutine | null>(null);
+  const [hybridPlan, setHybridPlan] = useState(EMPTY_HYBRID_PLAN);
+  const [saving, setSaving] = useState(false);
+  const saveInProgress = useRef(false);
   const [backfillNavigation, setBackfillNavigation] = useState({ active: false, dirty: false });
   const workoutScroll = useRef<ScrollView>(null);
   const workoutScrollOffset = useRef(0);
@@ -59,6 +65,7 @@ export default function App() {
       setWorkouts(fillManualSplitDays(state.workouts));
       setTemporaryPlans(state.temporaryPlans);
       setPreviousRoutine(state.previousRoutine);
+      setHybridPlan(state.hybridPlan ?? EMPTY_HYBRID_PLAN);
       const sortedRecords = sortSessionRecords(state.records);
       recordsRef.current = sortedRecords;
       setRecords(sortedRecords);
@@ -87,12 +94,13 @@ export default function App() {
         console.warn("GymJournal: unable to save app data.", error);
         setStorageError("Changes could not be saved. Check available device storage.");
       });
-  }, [workouts, records, program, activeSession, coachingProfile, coachingDecisions, settings, temporaryPlans, previousRoutine, loaded]);
+  }, [workouts, records, program, activeSession, coachingProfile, coachingDecisions, settings, temporaryPlans, previousRoutine, hybridPlan, loaded]);
 
   useEffect(() => { recordsRef.current = records; }, [records]);
 
   // Keep extra workouts from older splits in storage while showing four editable days.
   const visibleWorkouts = workouts.slice(0, MANUAL_SPLIT_DAY_COUNT);
+  const planEnrollment = hybridPlan.enrollments.find((enrollment) => !enrollment.endedAt);
   const sessionTemporaryPlan = activeSession && !workouts.some((workout) => workout.id === activeSession.workoutId)
     ? temporaryPlans.find((plan) => plan.workouts.some((workout) => workout.id === activeSession.workoutId))
     : undefined;
@@ -236,12 +244,21 @@ export default function App() {
     setActiveSession((current) => current ? reopenExerciseSummary(current, exerciseId) : current);
   }
 
-  function saveFinishedWorkout() {
-    if (!activeSession) return;
+  async function saveFinishedWorkout() {
+    if (!activeSession || saveInProgress.current || recordsRef.current.some((record) => record.id === activeSession.id)) return;
     const record = completeActiveSession(activeSession);
-    setRecords((current) => sortSessionRecords([record, ...current]));
-    updateRoutineWorkouts((current) => applySessionPerformance(current, activeSession));
-    setActiveSession(null);
+    const nextRecords = sortSessionRecords([record, ...recordsRef.current]);
+    const nextWorkouts = sessionTemporaryPlan ? workouts : applySessionPerformance(workouts, activeSession);
+    const nextTemporaryPlans = sessionTemporaryPlan ? temporaryPlans.map((plan) => plan.id === sessionTemporaryPlan.id
+      ? { ...plan, workouts: applySessionPerformance(plan.workouts, activeSession) } : plan) : temporaryPlans;
+    const saved = await commitAppChanges({ records: nextRecords, workouts: nextWorkouts, temporaryPlans: nextTemporaryPlans, activeSession: null }, () => {
+      recordsRef.current = nextRecords;
+      setRecords(nextRecords);
+      setWorkouts(nextWorkouts);
+      setTemporaryPlans(nextTemporaryPlans);
+      setActiveSession(null);
+    });
+    if (!saved) return;
     Alert.alert("Workout saved", `${completedSets} sets logged`);
     setView("history");
   }
@@ -337,8 +354,11 @@ export default function App() {
   }
 
   function beginWorkout() {
+    if (activeSession || saveInProgress.current || !workout.exercises.length) return;
+    const now = new Date();
     const deload = deloadWorkoutIds.has(workout.id);
-    setActiveSession(deload ? startDeloadExerciseSummarySession(workout, records) : startExerciseSummarySession(workout, records));
+    const session = deload ? startDeloadExerciseSummarySession(workout, records, now) : startExerciseSummarySession(workout, records, now);
+    setActiveSession({ ...session, plan: assignPlanWorkout(planEnrollment, workout.id, now) });
     if (deload) setDeloadWorkoutIds((current) => {
       const next = new Set(current);
       next.delete(workout.id);
@@ -360,10 +380,11 @@ export default function App() {
       setView("log");
       return Alert.alert("Workout in progress", "Finish or cancel your active workout before repeating a saved session.");
     }
-    const repeated = repeatExerciseSummarySession(record, records, new Date(), workouts, deload);
+    const now = new Date();
+    const repeated = repeatExerciseSummarySession(record, records, now, workouts, deload);
     const workoutIndex = visibleWorkouts.findIndex((item) => item.id === repeated.workoutId);
     if (workoutIndex >= 0) setSelected(workoutIndex);
-    setActiveSession(repeated);
+    setActiveSession({ ...repeated, plan: assignPlanWorkout(planEnrollment, repeated.workoutId, now) });
     setReplacementExerciseId(null);
     setAddingExercise(false);
     setView("log");
@@ -374,27 +395,114 @@ export default function App() {
     if (activeSession) return { ok: false, error: { code: "ACTIVE_SESSION_CONFLICT", message: "Finish your active workout before saving a missed one." } };
     const finalized = finalizeWorkoutBackfill(draft);
     if (!finalized.ok) return finalized;
-    const inserted = insertSessionRecord(recordsRef.current, finalized.value);
+    const inserted = insertSessionRecord(recordsRef.current, creditBackfilledWorkout(planEnrollment, finalized.value));
     if (!inserted.ok) return inserted;
-    const nextState = appState(inserted.value);
-    try {
-      await enqueueAppStateSave(nextState);
-    } catch (error: unknown) {
-      console.warn("GymJournal: unable to save missed workout.", error);
-      setStorageError("Changes could not be saved. Check available device storage.");
+    const saved = await commitAppChanges({ records: inserted.value }, () => {
+      recordsRef.current = inserted.value;
+      setRecords(inserted.value);
+    });
+    if (!saved) {
       return { ok: false, error: { code: "STORAGE_WRITE_FAILED", message: "The missed workout could not be saved. Check device storage and try again." } };
     }
-    recordsRef.current = inserted.value;
-    setRecords(inserted.value);
-    setStorageError(null);
     return { ok: true, value: { recordId: finalized.value.id } };
   }
 
-  function appState(recordValues = records): AppState {
-    return { workouts, records: recordValues, program, activeSession, coachingProfile, coachingDecisions, settings, temporaryPlans, previousRoutine };
+  function appState(): AppState {
+    return { workouts, records, program, activeSession, coachingProfile, coachingDecisions, settings, temporaryPlans, previousRoutine, hybridPlan };
+  }
+
+  async function commitAppChanges(changes: Partial<AppState>, apply: () => void): Promise<boolean> {
+    if (saveInProgress.current) return false;
+    saveInProgress.current = true;
+    setSaving(true);
+    try {
+      await enqueueAppStateSave({ ...appState(), ...changes });
+      apply();
+      setStorageError(null);
+      return true;
+    } catch {
+      setStorageError("Changes could not be saved. Check available device storage and try again.");
+      return false;
+    } finally {
+      saveInProgress.current = false;
+      setSaving(false);
+    }
+  }
+
+  function savePlan(next: HybridPlanState) {
+    return commitAppChanges({ hybridPlan: next }, () => setHybridPlan(next));
+  }
+
+  function saveEnrollment(next: PlanEnrollment) {
+    return savePlan({ ...hybridPlan, enrollments: hybridPlan.enrollments.map((entry) => entry.id === next.id ? next : entry) });
+  }
+
+  async function activatePlan(workoutIds: string[]) {
+    if (planEnrollment || !workoutIds.every((id) => visibleWorkouts.some((workoutDay) => workoutDay.id === id))) return false;
+    const enrollment = createEnrollment(workoutIds, new Date());
+    if (!enrollment) return false;
+    return savePlan({ ...hybridPlan, enrollments: [...hybridPlan.enrollments, enrollment] });
+  }
+
+  async function remapPlan(workoutIds: string[]) {
+    if (!planEnrollment || !workoutIds.every((id) => visibleWorkouts.some((workoutDay) => workoutDay.id === id))) return false;
+    if (!createEnrollment(workoutIds, new Date())) return false;
+    return saveEnrollment({ ...planEnrollment, workoutIds });
+  }
+
+  function openPlanWorkout(workoutId: string) {
+    if (saveInProgress.current) return;
+    if (activeSession && activeSession.workoutId !== workoutId) {
+      Alert.alert("Workout in progress", "Finish or cancel your active workout before starting another.", [
+        { text: "Stay here", style: "cancel" }, { text: "Resume workout", onPress: () => selectView("log") },
+      ]);
+      return;
+    }
+    const index = visibleWorkouts.findIndex((entry) => entry.id === workoutId);
+    if (index >= 0) setSelected(index);
+    selectView("log");
+  }
+
+  function togglePlanSet(id: string, index: number) {
+    if (saveInProgress.current) return;
+    setActiveSession((current) => current?.plan ? { ...current, plan: toggleAccessorySet(current.plan, id, index) } : current);
+  }
+
+  async function saveRunCompletion(slot: RunSlot, week: number, completed: boolean) {
+    if (!planEnrollment || saveInProgress.current) return false;
+    const now = new Date();
+    if (week !== planWeek(planEnrollment, now)) return false;
+    const runs = setPlanRunCompleted(planEnrollment, hybridPlan.runs, slot, completed, now);
+    if (!runs) return false;
+    return runs === hybridPlan.runs || savePlan({ ...hybridPlan, runs });
+  }
+
+  function advancePlanStage() {
+    if (!planEnrollment) return;
+    const next = advanceStage(planEnrollment, hybridPlan.runs);
+    if (next) void saveEnrollment(next);
+  }
+
+  function returnToPlanStage(stage: number) {
+    if (!planEnrollment) return;
+    const next = returnToStage(planEnrollment, stage);
+    if (next) void saveEnrollment(next);
+  }
+
+  function endPlan(finished: boolean) {
+    if (!planEnrollment) return;
+    if (finished && (planEnrollment.stage !== SATURDAY_STAGES.length || primaryRunCount(planEnrollment, hybridPlan.runs) < 2)) return;
+    Alert.alert(finished ? "Finish this programme?" : "End this plan?", "You can review your logged activity in Past plans.", [
+      { text: "Keep plan", style: "cancel" },
+      { text: finished ? "Finish programme" : "End plan", onPress: () => {
+        const now = new Date();
+        void saveEnrollment({ ...planEnrollment, endedAt: now.toISOString(), endedWeek: planWeek(planEnrollment, now) });
+      } },
+    ]);
   }
 
   function selectView(nextView: AppView) {
+    if (saveInProgress.current) return;
     const change = () => {
       setBackfillNavigation({ active: false, dirty: false });
       setReplacementExerciseId(null);
@@ -414,12 +522,14 @@ export default function App() {
 
   return <SafeAreaView style={styles.safe}><StatusBar style="light" />
     <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-    <ScrollView ref={workoutScroll} scrollEnabled={workoutScrollEnabled}
+    {saving && <Text accessibilityRole="progressbar" style={styles.saveStatus}>Saving…</Text>}
+    <ScrollView ref={workoutScroll} scrollEnabled={workoutScrollEnabled && !saving} pointerEvents={saving ? "none" : "auto"}
+      accessibilityElementsHidden={saving && view !== "plan"} importantForAccessibility={saving && view !== "plan" ? "no-hide-descendants" : "auto"}
       onScroll={view === "log" && !activeSession ? (event) => { workoutScrollOffset.current = event.nativeEvent.contentOffset.y; } : undefined}
       scrollEventThrottle={16} contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
       {storageError && <View style={styles.storageError}><Text style={styles.storageErrorText}>{storageError}</Text></View>}
-      <View style={styles.viewTabs}>{APP_VIEWS.map((item) => <Pressable key={item} onPress={() => selectView(item)} style={[styles.viewTab, view === item && styles.viewTabActive]}><Text style={[styles.viewTabText, view === item && styles.viewTabTextActive]}>{item.toUpperCase()}</Text></Pressable>)}</View>
-      {view === "history" ? <HistoryScreen records={records} workouts={visibleWorkouts} activeSessionExists={Boolean(activeSession)} storageError={storageError} onSaveBackfill={saveBackfill} onBackfillStateChange={setBackfillNavigation} onRequestScrollTop={() => workoutScroll.current?.scrollTo({ y: 0, animated: false })} onReturnToActiveWorkout={() => selectView("log")} weightUnit={settings.weightUnit} onRepeat={repeatWorkout} onUpdateNotes={updateRecordNotes} onUpdateExerciseName={updateRecordExerciseName} onDelete={(recordId) => setRecords((current) => deleteSessionRecord(current, recordId))} /> : <WorkoutScreen workouts={visibleWorkouts} selectedWorkoutIndex={activeSession ? visibleWorkouts.findIndex((day) => day.id === activeSession.workoutId) : selectedWorkoutIndex} displayedWorkout={displayedWorkout} activeSession={activeSession} deloadEnabled={deloadWorkoutIds.has(workout.id)} onDeloadToggle={toggleDeload} onSelect={setSelected} onBegin={beginWorkout} onEditRoutine={editRoutine} setupScroll={routineScroll} onSetChange={updateSet} onFinish={finishWorkout} onCancel={cancelWorkout} onReplaceExercise={openReplacement} replacementExerciseId={replacementExerciseId} preferredExerciseIds={coachingProfile.preferredExerciseIds} onChooseReplacement={chooseReplacement} onCancelReplacement={() => setReplacementExerciseId(null)} onRemoveExercise={requestExerciseRemoval} onAddExercise={openExerciseAddition} addingExercise={addingExercise} onChooseAddition={chooseAddition} onCancelAddition={() => setAddingExercise(false)} onLoadingType={setLoadingType} onAddSet={addExerciseSet} onRemoveSet={removeExerciseSet} onMoveExercise={moveExercise} onNotesChange={(notes) => setActiveSession((current) => current ? { ...current, notes } : current)} weightUnit={settings.weightUnit} defaultRestSeconds={settings.defaultRestSeconds} onFocusedExerciseChange={focusExercise} onExerciseLayout={registerExerciseLayout} onWorkingLoadChange={setThreeByThreeWorkingLoad} onSummaryChange={changeExerciseSummary} onSummaryComplete={finishExerciseSummary} onSummaryReopen={reopenSummary} />}
+      <View style={styles.viewTabs}>{APP_VIEWS.map((item) => <Pressable key={item} accessibilityRole="tab" accessibilityState={{ selected: view === item }} onPress={() => selectView(item)} style={[styles.viewTab, view === item && styles.viewTabActive]}><Text style={[styles.viewTabText, view === item && styles.viewTabTextActive]}>{item.toUpperCase()}</Text></Pressable>)}</View>
+      {view === "plan" ? <HybridPlanScreen plan={hybridPlan} workouts={visibleWorkouts} records={records} onActivate={activatePlan} onRemap={remapPlan} onOpenWorkout={openPlanWorkout} saving={saving} onRunCompletion={saveRunCompletion} onAdvance={advancePlanStage} onReturnToStage={returnToPlanStage} onEnd={endPlan} /> : view === "history" ? <HistoryScreen records={records} workouts={visibleWorkouts} activeSessionExists={Boolean(activeSession)} storageError={storageError} onSaveBackfill={saveBackfill} onBackfillStateChange={setBackfillNavigation} onRequestScrollTop={() => workoutScroll.current?.scrollTo({ y: 0, animated: false })} onReturnToActiveWorkout={() => selectView("log")} weightUnit={settings.weightUnit} onRepeat={repeatWorkout} onUpdateNotes={updateRecordNotes} onUpdateExerciseName={updateRecordExerciseName} onDelete={(recordId) => setRecords((current) => deleteSessionRecord(current, recordId))} /> : <WorkoutScreen workouts={visibleWorkouts} selectedWorkoutIndex={activeSession ? visibleWorkouts.findIndex((day) => day.id === activeSession.workoutId) : selectedWorkoutIndex} displayedWorkout={displayedWorkout} activeSession={activeSession} deloadEnabled={deloadWorkoutIds.has(workout.id)} onDeloadToggle={toggleDeload} onSelect={setSelected} onBegin={beginWorkout} onEditRoutine={editRoutine} setupScroll={routineScroll} onSetChange={updateSet} onFinish={finishWorkout} onAccessoryToggle={togglePlanSet} onCancel={cancelWorkout} onReplaceExercise={openReplacement} replacementExerciseId={replacementExerciseId} preferredExerciseIds={coachingProfile.preferredExerciseIds} onChooseReplacement={chooseReplacement} onCancelReplacement={() => setReplacementExerciseId(null)} onRemoveExercise={requestExerciseRemoval} onAddExercise={openExerciseAddition} addingExercise={addingExercise} onChooseAddition={chooseAddition} onCancelAddition={() => setAddingExercise(false)} onLoadingType={setLoadingType} onAddSet={addExerciseSet} onRemoveSet={removeExerciseSet} onMoveExercise={moveExercise} onNotesChange={(notes) => setActiveSession((current) => current ? { ...current, notes } : current)} weightUnit={settings.weightUnit} defaultRestSeconds={settings.defaultRestSeconds} onFocusedExerciseChange={focusExercise} onExerciseLayout={registerExerciseLayout} onWorkingLoadChange={setThreeByThreeWorkingLoad} onSummaryChange={changeExerciseSummary} onSummaryComplete={finishExerciseSummary} onSummaryReopen={reopenSummary} />}
     </ScrollView>
     </KeyboardAvoidingView>
   </SafeAreaView>;
@@ -428,6 +538,7 @@ export default function App() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#101311" }, keyboard: { flex: 1 }, page: { padding: 20, paddingBottom: 42 },
   loading: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }, loadingTitle: { color: "#d8ff38", fontSize: 18, fontWeight: "900", letterSpacing: 1.2 }, loadingText: { color: "#aab3a7", fontSize: 12, marginTop: 8 },
+  saveStatus: { color: "#d8ff38", fontSize: 14, fontWeight: "700", paddingHorizontal: 20, paddingTop: 6 },
   storageError: { backgroundColor: "#3b211d", borderColor: "#d36b5b", borderWidth: 1, borderRadius: 7, padding: 11, marginTop: 10 }, storageErrorText: { color: "#ffd6cf", fontSize: 11, lineHeight: 16, fontWeight: "700" },
-  viewTabs: { flexDirection: "row", backgroundColor: "#1a1f1a", borderRadius: 8, padding: 4, marginTop: 22, gap: 4 }, viewTab: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 5 }, viewTabActive: { backgroundColor: "#d8ff38" }, viewTabText: { color: "#848c82", fontSize: 9, fontWeight: "900", letterSpacing: .5 }, viewTabTextActive: { color: "#15190f" },
+  viewTabs: { flexDirection: "row", backgroundColor: "#1a1f1a", borderRadius: 8, padding: 4, marginTop: 22, gap: 4 }, viewTab: { flex: 1, alignItems: "center", justifyContent: "center", minHeight: 44, paddingVertical: 10, borderRadius: 5 }, viewTabActive: { backgroundColor: "#d8ff38" }, viewTabText: { color: "#848c82", fontSize: 9, fontWeight: "900", letterSpacing: .5 }, viewTabTextActive: { color: "#15190f" },
 });

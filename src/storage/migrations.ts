@@ -5,8 +5,9 @@ import { Equipment, ExperienceLevel, TrainingStyle } from "../domain/exerciseLib
 import { personalBaselineRecords, personalBaselineWorkouts, strengthFocusedFourDaySplit } from "../domain/personalBaseline";
 import { TemporaryTrainingPlan } from "../domain/temporaryPlan";
 import { normalizeBackfillRecordMetadata } from "../domain/workoutBackfill";
+import { LIFT_SLOTS, SATURDAY_STAGES, creditBackfilledWorkout, type HybridPlanState, type PlanEnrollment, type PlanRun, type PlanWorkout } from "../domain/hybridPlan";
 
-export const CURRENT_SCHEMA_VERSION = 16;
+export const CURRENT_SCHEMA_VERSION = 19;
 
 export type AppSettings = { weightUnit: WeightUnit; defaultRestSeconds: number };
 export const DEFAULT_APP_SETTINGS: AppSettings = { weightUnit: "kg", defaultRestSeconds: 90 };
@@ -38,6 +39,7 @@ export type AppState = {
   settings: AppSettings;
   temporaryPlans: TemporaryTrainingPlan[];
   previousRoutine: PreviousRoutine | null;
+  hybridPlan?: HybridPlanState;
 };
 
 type LegacyAppState = Omit<AppState, "settings" | "program" | "previousRoutine"> & { program: LegacyProgramPreferences };
@@ -57,6 +59,7 @@ export type StoredAppStateV13 = AppState & { schemaVersion: 13 };
 export type StoredAppStateV14 = AppState & { schemaVersion: 14 };
 export type StoredAppStateV15 = AppState & { schemaVersion: 15 };
 export type StoredAppStateV16 = AppState & { schemaVersion: 16 };
+export type StoredAppStateV19 = AppState & { schemaVersion: 19 };
 
 export function migrateStoredState(value: unknown): AppState | null {
   if (!isRecord(value) || typeof value.schemaVersion !== "number") return null;
@@ -122,6 +125,19 @@ export function migrateStoredState(value: unknown): AppState | null {
       return isStoredAppStateV14(value) ? { workouts: normalizeWorkouts(value.workouts), records: normalizeRecords(value.records), program: value.program, activeSession: normalizeActiveSession(value.activeSession), coachingProfile: value.coachingProfile, coachingDecisions: value.coachingDecisions, settings: value.settings, temporaryPlans: value.temporaryPlans.map((plan) => ({ ...plan, workouts: normalizeWorkouts(plan.workouts) })), previousRoutine: value.previousRoutine ? { ...value.previousRoutine, workouts: normalizeWorkouts(value.previousRoutine.workouts) } : null } : null;
     case 15:
       return isStoredAppStateV15(value) ? { workouts: normalizeWorkouts(value.workouts), records: normalizeRecords(value.records), program: value.program, activeSession: normalizeActiveSession(value.activeSession), coachingProfile: value.coachingProfile, coachingDecisions: value.coachingDecisions, settings: value.settings, temporaryPlans: value.temporaryPlans.map((plan) => ({ ...plan, workouts: normalizeWorkouts(plan.workouts) })), previousRoutine: value.previousRoutine ? { ...value.previousRoutine, workouts: normalizeWorkouts(value.previousRoutine.workouts) } : null } : null;
+    case 17:
+    case 18:
+    case 19: {
+      const liftingState = migrateStoredState({ ...value, schemaVersion: 16 });
+      if (!liftingState) return null;
+      const hybridPlan = normalizeHybridPlan(value.hybridPlan);
+      if (!hybridPlan) return liftingState;
+      const activeEnrollment = hybridPlan.enrollments.find((enrollment) => !enrollment.endedAt);
+      const records = value.schemaVersion < 19 && activeEnrollment
+        ? liftingState.records.map((record) => creditBackfilledWorkout(activeEnrollment, record))
+        : liftingState.records;
+      return { ...liftingState, hybridPlan, records };
+    }
     case 16:
       return isStoredAppStateV16(value) ? { workouts: normalizeWorkouts(value.workouts), records: normalizeRecords(value.records), program: value.program, activeSession: normalizeActiveSession(value.activeSession), coachingProfile: value.coachingProfile, coachingDecisions: value.coachingDecisions, settings: value.settings, temporaryPlans: value.temporaryPlans.map((plan) => ({ ...plan, workouts: normalizeWorkouts(plan.workouts) })), previousRoutine: value.previousRoutine ? { ...value.previousRoutine, workouts: normalizeWorkouts(value.previousRoutine.workouts) } : null } : null;
     default:
@@ -339,7 +355,11 @@ function isCoachingDecision(value: unknown): value is CoachingDecision {
 }
 
 function normalizeRecords(records: SessionRecord[]): SessionRecord[] {
-  return records.map((record) => normalizeBackfillRecordMetadata({ ...record, exerciseLogFormat: record.exerciseLogFormat ?? "legacy-set-v1", notes: record.notes ?? "", exercises: normalizeSupersetPairs(record.exercises.map(normalizeExercise)) }));
+  return records.map(({ plan, ...record }) => normalizeBackfillRecordMetadata({
+    ...record, ...(isPlanWorkout(plan) && { plan }),
+    exerciseLogFormat: record.exerciseLogFormat ?? "legacy-set-v1",
+    notes: record.notes ?? "", exercises: normalizeSupersetPairs(record.exercises.map(normalizeExercise)),
+  }));
 }
 
 function normalizeActiveSession(session: ActiveSession | null): ActiveSession | null {
@@ -348,7 +368,77 @@ function normalizeActiveSession(session: ActiveSession | null): ActiveSession | 
   const exercises = session.exercises.map((exercise) => exerciseLogFormat === "exercise-summary-v1"
     ? normalizeExercise(exercise)
     : normalizeLegacyExercisePrescription(normalizeExercise(exercise)));
-  return { ...session, exerciseLogFormat, notes: typeof session.notes === "string" ? session.notes : "", exercises: normalizeSupersetPairs(exercises) };
+  const { plan, ...lifting } = session;
+  return { ...lifting, ...(isPlanWorkout(plan) && { plan }), exerciseLogFormat, notes: typeof session.notes === "string" ? session.notes : "", exercises: normalizeSupersetPairs(exercises) };
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+function isPlanStage(value: unknown): boolean {
+  return isPositiveInteger(value) && value <= SATURDAY_STAGES.length;
+}
+
+function isPlanDate(value: unknown): boolean {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function isPlanTimestamp(value: unknown): boolean {
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+
+function isPlanWorkout(value: unknown): value is PlanWorkout {
+  return isRecord(value) && typeof value.enrollmentId === "string" && isPositiveInteger(value.week)
+    && LIFT_SLOTS.some((slot) => slot.id === value.slot) && Array.isArray(value.items)
+    && value.items.every((item) => {
+      if (!isRecord(item) || !isRecord(item.target) || typeof item.id !== "string" || typeof item.name !== "string"
+        || !(item.cue === undefined || typeof item.cue === "string") || !(item.placement === "before" || item.placement === "after")
+        || !isPositiveInteger(item.sets) || !Array.isArray(item.checks) || item.checks.length !== item.sets
+        || !item.checks.every((checked) => typeof checked === "boolean")) return false;
+      const target = item.target;
+      if (target.kind === "carry") return isPositiveInteger(target.metres);
+      return (target.perSide === undefined || target.perSide === true)
+        && (target.kind === "reps" && isPositiveInteger(target.count) || target.kind === "hold" && isPositiveInteger(target.seconds));
+    });
+}
+
+function isEnrollment(value: unknown): value is PlanEnrollment {
+  return isRecord(value) && typeof value.id === "string" && isPlanTimestamp(value.startedAt) && isPlanDate(value.startMonday)
+    && (value.endedAt === undefined && value.endedWeek === undefined || isPlanTimestamp(value.endedAt) && isPositiveInteger(value.endedWeek))
+    && isPlanStage(value.stage) && isPositiveInteger(value.attempt)
+    && Array.isArray(value.workoutIds) && value.workoutIds.length === LIFT_SLOTS.length
+    && value.workoutIds.every((id) => typeof id === "string" && id.length > 0) && new Set(value.workoutIds).size === LIFT_SLOTS.length;
+}
+
+type LegacyPlanRun = Omit<PlanRun, "completed"> & { completed?: boolean };
+
+function isPlanRun(value: unknown): value is LegacyPlanRun {
+  return isRecord(value) && typeof value.id === "string" && typeof value.enrollmentId === "string"
+    && (value.slot === "saturday-primary" || value.slot === "wednesday-optional")
+    && isPositiveInteger(value.week) && isPlanDate(value.date) && isPlanStage(value.stage) && isPositiveInteger(value.attempt)
+    && (value.completed === undefined || typeof value.completed === "boolean");
+}
+
+function normalizeHybridPlan(value: unknown): HybridPlanState | undefined {
+  if (!isRecord(value)) return undefined;
+  const enrollments = Array.isArray(value.enrollments) ? value.enrollments.filter(isEnrollment) : [];
+  const runs = Array.isArray(value.runs)
+    ? value.runs.filter(isPlanRun).map(({ completed = true, ...run }) => runWithCompletion(run, completed))
+    : [];
+  return { enrollments, runs };
+}
+
+function runWithCompletion(run: Omit<PlanRun, "completed">, completed: boolean): PlanRun {
+  const { seconds, metres, notes, ...identity } = run;
+  return {
+    ...identity, completed,
+    ...(isPositiveInteger(seconds) && { seconds }),
+    ...(isPositiveInteger(metres) && { metres }),
+    ...(typeof notes === "string" && { notes }),
+  };
 }
 
 function normalizeWorkouts(workouts: Workout[]): Workout[] {
