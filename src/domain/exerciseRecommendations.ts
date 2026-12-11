@@ -24,6 +24,23 @@ const matchRank: Record<ExerciseCandidateMatch, number> = {
 };
 const uniqueExerciseLibrary = [...new Map(EXERCISE_LIBRARY.map((exercise) => [exercise.id, exercise])).values()];
 
+const exerciseNames = uniqueExerciseLibrary.map((exercise) => ({ exercise, name: normalized(exercise.name) }));
+
+export function searchExerciseNames(query: ExerciseCandidateQuery): ExerciseDefinition[] {
+  const search = normalized(query.search ?? "");
+  if (!search) return [];
+
+  const excluded = new Set([query.currentExerciseId, ...(query.workoutExerciseIds ?? []), ...(query.excludedExerciseIds ?? [])]);
+  const equipment = query.availableEquipment && new Set(query.availableEquipment);
+  return exerciseNames
+    .filter(({ exercise, name }) => name.includes(search) && !excluded.has(exercise.id)
+      && (!equipment || exercise.equipment.some((item) => equipment.has(item))))
+    .sort((left, right) => Number(right.name === search) - Number(left.name === search)
+      || left.exercise.name.localeCompare(right.exercise.name)
+      || left.exercise.id.localeCompare(right.exercise.id))
+    .map(({ exercise }) => exercise);
+}
+
 export function rankExerciseCandidates(query: ExerciseCandidateQuery): ExerciseCandidate[] {
   const current = query.currentExerciseId ? getExerciseDefinition(query.currentExerciseId) : undefined;
   const availableEquipment = query.availableEquipment ? new Set(query.availableEquipment) : undefined;

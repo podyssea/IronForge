@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignPlanWorkout, createEnrollment, setPlanRunCompleted, toggleAccessorySet } from "../domain/hybridPlan";
+import { assignPlanWorkout, createEnrollment, setPlanRunCompleted, scheduleRunning, toggleAccessorySet } from "../domain/hybridPlan";
 import { completeActiveSession, startExerciseSummarySession } from "../domain/training";
 import { createWorkoutBackfillDraft, finalizeWorkoutBackfill, parsePastCalendarDate } from "../domain/workoutBackfill";
 import { createDefaultAppState } from "./appStorage";
@@ -63,11 +63,13 @@ describe("offline backup", () => {
     const enrollment = createEnrollment(state.workouts.map((workout) => workout.id), now);
     if (!enrollment) throw new Error("Missing enrollment");
     const plan = assignPlanWorkout(enrollment, state.workouts[0].id, now);
-    const runs = setPlanRunCompleted(enrollment, [], "saturday-primary", true, now);
+    const running = scheduleRunning(enrollment, "2026-12-12", now);
+    if (!running) throw new Error("Missing running start");
+    const runs = setPlanRunCompleted(running, [], 1, true, now);
     if (!plan || !runs) throw new Error("Missing plan activity");
     state.activeSession = { ...startExerciseSummarySession(state.workouts[0], state.records, now), plan: toggleAccessorySet(plan, "landmine-push-press", 0) };
     state.records = [...state.records, completeActiveSession(state.activeSession, now)];
-    state.hybridPlan = { enrollments: [enrollment], runs };
+    state.hybridPlan = { enrollments: [running], runs };
     const restored = restoreBackupJson(createBackupJson(state)).state;
     expect(restored.hybridPlan).toEqual(state.hybridPlan);
     expect(restored.activeSession?.plan).toEqual(state.activeSession.plan);
@@ -92,7 +94,7 @@ describe("offline backup", () => {
     Object.assign(priorPlanBackup.state.hybridPlan.runs[0], { seconds: 1800, metres: 3200, notes: "Easy" });
     expect(restoreBackupJson(JSON.stringify(priorPlanBackup)).state.hybridPlan?.runs[0])
       .toEqual({ ...runs[0], seconds: 1800, metres: 3200, notes: "Easy" });
-    const uncheckedRuns = setPlanRunCompleted(enrollment, runs, "saturday-primary", false, now);
+    const uncheckedRuns = setPlanRunCompleted(running, runs, 1, false, now);
     if (!uncheckedRuns) throw new Error("Missing unchecked run");
     state.hybridPlan.runs = uncheckedRuns;
     expect(restoreBackupJson(createBackupJson(state)).state.hybridPlan?.runs).toEqual(uncheckedRuns);

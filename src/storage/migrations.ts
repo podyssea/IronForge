@@ -395,19 +395,22 @@ function isPlanWorkout(value: unknown): value is PlanWorkout {
     && LIFT_SLOTS.some((slot) => slot.id === value.slot) && Array.isArray(value.items)
     && value.items.every((item) => {
       if (!isRecord(item) || !isRecord(item.target) || typeof item.id !== "string" || typeof item.name !== "string"
-        || !(item.cue === undefined || typeof item.cue === "string") || !(item.placement === "before" || item.placement === "after")
+        || !(item.optional === undefined || item.optional === true) || !(item.cue === undefined || typeof item.cue === "string") || !(item.placement === "before" || item.placement === "after")
         || !isPositiveInteger(item.sets) || !Array.isArray(item.checks) || item.checks.length !== item.sets
         || !item.checks.every((checked) => typeof checked === "boolean")) return false;
       const target = item.target;
       if (target.kind === "carry") return isPositiveInteger(target.metres);
       return (target.perSide === undefined || target.perSide === true)
-        && (target.kind === "reps" && isPositiveInteger(target.count) || target.kind === "hold" && isPositiveInteger(target.seconds));
+        && (target.kind === "reps" && isPositiveInteger(target.count) || target.kind === "hold" && isPositiveInteger(target.seconds)
+          && (target.minimumSeconds === undefined || isPositiveInteger(target.minimumSeconds) && target.minimumSeconds <= target.seconds));
     });
 }
 
 function isEnrollment(value: unknown): value is PlanEnrollment {
   return isRecord(value) && typeof value.id === "string" && isPlanTimestamp(value.startedAt) && isPlanDate(value.startMonday)
     && (value.endedAt === undefined && value.endedWeek === undefined || isPlanTimestamp(value.endedAt) && isPositiveInteger(value.endedWeek))
+    && (value.runningStart === undefined || isPlanDate(value.runningStart))
+    && (value.runningFinished === undefined || value.runningFinished === true && isPlanDate(value.runningStart))
     && isPlanStage(value.stage) && isPositiveInteger(value.attempt)
     && Array.isArray(value.workoutIds) && value.workoutIds.length === LIFT_SLOTS.length
     && value.workoutIds.every((id) => typeof id === "string" && id.length > 0) && new Set(value.workoutIds).size === LIFT_SLOTS.length;
@@ -419,6 +422,7 @@ function isPlanRun(value: unknown): value is LegacyPlanRun {
   return isRecord(value) && typeof value.id === "string" && typeof value.enrollmentId === "string"
     && (value.slot === "saturday-primary" || value.slot === "wednesday-optional")
     && isPositiveInteger(value.week) && isPlanDate(value.date) && isPlanStage(value.stage) && isPositiveInteger(value.attempt)
+    && (value.runningStart === undefined || value.slot === "saturday-primary" && isPlanDate(value.runningStart))
     && (value.completed === undefined || typeof value.completed === "boolean");
 }
 
