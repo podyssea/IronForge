@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advanceStage, assignPlanWorkout, completedPlanLiftSlots, createEnrollment, creditBackfilledWorkout, setPlanRunCompleted, planWeek, primaryRunCount, returnToStage, toggleAccessorySet, wednesdayPrescription } from "./hybridPlan";
+import { advanceStage, assignPlanWorkout, completedPlanLiftSlots, createEnrollment, creditBackfilledWorkout, setPlanRunCompleted, planWeek, primaryRunCount, returnToStage, toggleAccessorySet, firstRunSaturday, runningWeek, runningPlanWeek, scheduleRunning, type PlanRun } from "./hybridPlan";
 import { initialFourDaySplit, completeActiveSession, startExerciseSummarySession, applySessionPerformance } from "./training";
 import { createWorkoutBackfillDraft, finalizeWorkoutBackfill, parsePastCalendarDate } from "./workoutBackfill";
 
@@ -24,7 +24,7 @@ describe("hypertrophy and running plan", () => {
     const plan = assignPlanWorkout(enrollment, lifting.workoutId, monday);
     if (!plan) throw new Error("Expected a mapped Friday session.");
     const checked = toggleAccessorySet(plan, "farmers-carry", 1);
-    expect(checked.items.find((item) => item.id === "farmers-carry")?.checks).toEqual([false, true, false]);
+    expect(checked.items.find((item) => item.id === "farmers-carry")?.checks).toEqual([false, true]);
     expect(toggleAccessorySet(checked, "farmers-carry", 1)).toEqual(plan);
     const record = completeActiveSession({ ...lifting, plan: checked }, nextMonday);
     expect(record.plan).toEqual(checked);
@@ -57,39 +57,57 @@ describe("hypertrophy and running plan", () => {
     expect(completedPlanLiftSlots(enrollment.id, 1, records.slice(1, 2)).size).toBe(1);
   });
 
-  it("counts checked primary weeks and advances only on request", () => {
-    const first = setPlanRunCompleted(enrollment, [], "saturday-primary", true, monday);
-    expect(first?.[0]).toMatchObject({ week: 1, stage: 1, completed: true });
-    if (!first) throw new Error("Expected a checked run.");
-    expect(setPlanRunCompleted(enrollment, first, "saturday-primary", true, monday)).toBe(first);
-    expect(setPlanRunCompleted(enrollment, first, "wednesday-optional", true, nextMonday)).toBeNull();
-    const second = setPlanRunCompleted(enrollment, first, "saturday-primary", true, followingMonday);
-    if (!second) throw new Error("Expected a second checked run.");
-    expect(advanceStage(enrollment, first)).toBeNull();
-    expect(primaryRunCount(enrollment, second)).toBe(2);
-
-    const unchecked = setPlanRunCompleted(enrollment, second, "saturday-primary", false, followingMonday);
-    if (!unchecked) throw new Error("Expected to undo the check.");
-    expect(unchecked).toHaveLength(2);
-    expect(unchecked[1]).toMatchObject({ id: second[1].id, completed: false });
-    expect(advanceStage(enrollment, unchecked)).toBeNull();
-    const rechecked = setPlanRunCompleted(enrollment, unchecked, "saturday-primary", true, followingMonday);
-    expect(rechecked).toEqual(second);
-    const advanced = advanceStage(enrollment, second);
-    expect(advanced?.stage).toBe(2);
-    if (!advanced) throw new Error("Expected to advance.");
-    const earlier = returnToStage(advanced, 1);
-    expect(earlier?.stage).toBe(1);
-    if (!earlier) throw new Error("Expected to return.");
-    expect(primaryRunCount(earlier, second)).toBe(0);
+  it("starts running at week one after months of lifting", () => {
+    const start = "2027-02-11";
+    const scheduled = scheduleRunning(enrollment, start, monday);
+    if (!scheduled) throw new Error("Expected a scheduled run.");
+    const startDay = new Date(2027, 1, 11, 12);
+    expect(firstRunSaturday(start)).toBe("2027-02-13");
+    expect(runningWeek(scheduled, new Date(2027, 1, 10, 23, 59))).toBeUndefined();
+    expect(runningWeek(scheduled, startDay)).toBe(1);
+    expect(runningWeek(scheduled, new Date(2027, 1, 20))).toBe(2);
+    expect(planWeek(scheduled, startDay)).toBeGreaterThan(1);
+    expect(assignPlanWorkout(scheduled, workouts[0].id, startDay)).toEqual(assignPlanWorkout(enrollment, workouts[0].id, startDay));
+    expect(setPlanRunCompleted(scheduled, [], 1, true, monday)).toBeNull();
+    expect(scheduleRunning(scheduled, undefined, nextMonday)?.runningStart).toBeUndefined();
+    expect(scheduleRunning(scheduled, undefined, startDay)).toBeNull();
+    expect(scheduleRunning(enrollment, "2027-02-30", monday)).toBeNull();
+    expect(scheduleRunning(enrollment, "2026-12-06", monday)).toBeNull();
   });
 
-  it("allows prescribed optional runs without counting them, and keeps progress through missed weeks", () => {
-    const fourthStage = { ...enrollment, stage: 4, attempt: 4 };
-    const optional = setPlanRunCompleted(fourthStage, [], "wednesday-optional", true, nextMonday);
-    if (!optional) throw new Error("Expected the optional run to be available.");
-    expect(wednesdayPrescription(fourthStage.stage).workout).toBe("30 sec jog / 2 min walk × 6");
-    expect(primaryRunCount(fourthStage, optional)).toBe(0);
-    expect(planWeek(fourthStage, new Date(2027, 3, 5))).toBeGreaterThan(16);
+  it("counts one Saturday run per week and keeps legacy runs separate", () => {
+    const running = scheduleRunning(enrollment, "2026-12-07", monday);
+    if (!running) throw new Error("Expected a running start.");
+    const legacy: PlanRun[] = [{
+      id: "legacy", enrollmentId: running.id, slot: "wednesday-optional", date: "2026-12-09",
+      week: 1, stage: 1, attempt: 1, completed: true,
+    }, {
+      id: "legacy-saturday", enrollmentId: running.id, slot: "saturday-primary", date: "2026-12-12",
+      week: 1, stage: 1, attempt: 1, completed: true,
+    }];
+    expect(runningPlanWeek(running, legacy)).toBe(1);
+    const first = setPlanRunCompleted(running, legacy, 1, true, monday);
+    if (!first) throw new Error("Expected a checked run.");
+    expect(first.slice(0, 2)).toEqual(legacy);
+    expect(first[2]).toMatchObject({ week: 1, stage: 1, completed: true });
+    expect(setPlanRunCompleted(running, first, 1, true, monday)).toBe(first);
+    expect(advanceStage(running, first)).toBeNull();
+    expect(runningPlanWeek(running, first)).toBe(2);
+
+    const second = setPlanRunCompleted(running, first, 2, true, followingMonday);
+    if (!second) throw new Error("Expected a second checked run.");
+    expect(primaryRunCount(running, second)).toBe(2);
+    const unchecked = setPlanRunCompleted(running, second, 2, false, followingMonday);
+    if (!unchecked) throw new Error("Expected to undo the check.");
+    expect(unchecked).toHaveLength(second.length);
+    expect(unchecked.at(-1)).toMatchObject({ id: second.at(-1)?.id, completed: false });
+    expect(advanceStage(running, unchecked)).toBeNull();
+    expect(setPlanRunCompleted(running, unchecked, 2, true, followingMonday)).toEqual(second);
+    const advanced = advanceStage(running, second);
+    if (!advanced) throw new Error("Expected to advance.");
+    expect(runningPlanWeek(advanced, second)).toBe(3);
+    const earlier = returnToStage(advanced, 1);
+    if (!earlier) throw new Error("Expected to return.");
+    expect(primaryRunCount(earlier, second)).toBe(0);
   });
 });

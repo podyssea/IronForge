@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IronForge · Hypertrophy &amp; athleticism mockups</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;font:16px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;background:#101310;color:#f2f4ef}
+body{max-width:1220px;margin:auto;padding:28px 16px}
+h1{font-size:clamp(24px,4vw,36px);margin:0 0 8px}
+h2{font-size:27px;line-height:1.1;margin:18px 0 8px}
+h3{font-size:16px;margin:0}
+p{color:#b0b9ad;line-height:1.45;margin:7px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px;margin-top:24px;align-items:start}
+.phone{background:#121612;border:1px solid #485144;border-radius:26px;padding:18px;min-width:0}
+.brand{font-weight:900;letter-spacing:.08em;margin:4px 0 14px}
+.lime{color:#d8ff38}
+nav{display:flex;gap:4px;background:#1a1f1a;border-radius:8px;padding:4px}
+nav span{flex:1;text-align:center;padding:11px 4px;font-size:11px;font-weight:800;color:#b0b9ad}
+nav span[aria-current]{background:#d8ff38;color:#15190f;border-radius:5px}
+.card{background:#191e19;border-radius:8px;margin:12px 0;padding:13px}
+.row{display:grid;grid-template-columns:36px 1fr;gap:8px;padding:9px 0;border-bottom:1px solid #333c31;font-size:14px}
+.row:last-child{border-bottom:0}
+small,.day{color:#b0b9ad}
+small{display:block;margin-top:3px}
+button,input{font:inherit}
+button{min-height:44px;width:100%;margin-top:8px;border:1px solid #687663;border-radius:6px;background:transparent;color:inherit;font-weight:700;cursor:pointer}
+.primary{background:#d8ff38;color:#15190f;border-color:#d8ff38}
+input[type=date]{display:block;width:100%;min-height:44px;border:1px solid #687663;border-radius:6px;padding:8px;margin:8px 0;background:#191e19;color:inherit}
+input[type=checkbox]{accent-color:#d8ff38;width:20px;height:20px}
+.check{display:flex;align-items:center;gap:8px;min-height:44px}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid #d8ff38;outline-offset:3px}
+summary{cursor:pointer;padding:12px 0;font-weight:700}
+</style>
+<body>
+<h1>Hypertrophy &amp; athleticism</h1>
+<p>IronForge plan mockups. Try scheduling the running progression while the lifting plan stays active. Example date: 11 December 2026.</p>
+<main class="grid">
+<section class="phone" aria-labelledby="preview-title">
+<div class="brand">IRON<span class="lime">FORGE</span></div>
+<nav aria-label="App tabs"><span>LOG</span><span aria-current="page">PLAN</span><span>HISTORY</span></nav>
+<h2 id="preview-title">Hypertrophy &amp; athleticism</h2>
+<p>Four-day lifting split · Active</p>
+<p>Keep following your lifting split. Start the 16-week running progression whenever you’re ready.</p>
+<div class="card">
+<h3>Weekly schedule</h3>
+<div class="row"><span class="day">Mon</span><div>Chest &amp; Back<small>Landmine push press before</small></div></div>
+<div class="row"><span class="day">Tue</span><div>Legs · Quad focus<small>Box jumps before · Lateral lunges after</small></div></div>
+<div class="row"><span class="day">Wed</span><div>Recovery<small>Optional walk or mobility</small></div></div>
+<div class="row"><span class="day">Thu</span><div>Posterior chain<small>Pallof press and Copenhagen plank after</small></div></div>
+<div class="row"><span class="day">Fri</span><div>Shoulders &amp; Arms<small>Carry, woodchops and optional knee raises after</small></div></div>
+<div class="row"><span class="day">Sat</span><div>Treadmill run<small id="schedule-summary">Available once running starts</small></div></div>
+<div class="row"><span class="day">Sun</span><div>Recovery</div></div>
+</div>
+<button class="primary" type="button" id="choose">Set running start date</button>
+</section>
+<section class="phone" aria-labelledby="start-title">
+<div class="brand">IRON<span class="lime">FORGE</span></div>
+<nav aria-label="App tabs"><span>LOG</span><span aria-current="page">PLAN</span><span>HISTORY</span></nav>
+<h2 id="start-title">Start running</h2>
+<p>Pick any date from today onward for running Week 1. Your lifting schedule continues on its own.</p>
+<form id="start">
+<div class="card"><label for="date"><strong>Running start date</strong></label>
+<input id="date" type="date" required>
+<p id="date-preview" aria-live="polite"></p></div>
+<div class="card">
+<h3>Linked lifting workouts</h3>
+<div class="row"><span class="day">Mon</span><div>Chest &amp; Back</div></div>
+<div class="row"><span class="day">Tue</span><div>Legs · Quad focus</div></div>
+<div class="row"><span class="day">Thu</span><div>Posterior chain</div></div>
+<div class="row"><span class="day">Fri</span><div>Shoulders &amp; Arms</div></div>
+</div>
+<button class="primary">Save running start date</button>
+<button type="button" id="later">Keep running off for now</button>
+<p id="confirmation" role="status"></p>
+</form>
+</section>
+<section class="phone" aria-labelledby="week-title">
+<div class="brand">IRON<span class="lime">FORGE</span></div>
+<nav aria-label="App tabs"><span>LOG</span><span aria-current="page">PLAN</span><span>HISTORY</span></nav>
+<h2 id="week-title" tabindex="-1">Running progression</h2>
+<p id="week-status">Running has no start date.</p>
+<p>Four-day lifting split · Active</p>
+<p id="run-count" hidden>0 of 1 run</p>
+<div class="card">
+<h3 id="run-heading">Saturday · Week 1 preview</h3>
+<p><strong>30 sec jog + 2 min walk × 8</strong></p>
+<p>30 min total · 0% incline<br>Jog 6–6.5 km/h · Walk 3.5–4.5 km/h<br>5 min walk before and after</p>
+<label class="check" id="run-check" hidden><input type="checkbox" id="done" disabled> Run done</label>
+<details><summary>Running progression</summary><p>Weeks 1–2 use this prescription. Progress when the runs feel comfortable and recovery takes 24–48 hours. Repeat a week as needed.</p></details>
+</div>
+<div class="card"><h3>Friday · Shoulders &amp; Arms</h3>
+<p>After lifting</p>
+<div class="row"><span class="day">2 sets</span><div>Farmer’s carry<small>30 m per set</small></div></div>
+<div class="row"><span class="day">2 sets</span><div>Cable woodchops<small>10 each side</small></div></div>
+<div class="row"><span class="day">2 sets</span><div>Hanging knee raises<small>10 reps · Optional</small></div></div>
+</div>
+</section>
+</main>
+<script>
+const date = document.querySelector('#date');
+const preview = document.querySelector('#date-preview');
+const confirmation = document.querySelector('#confirmation');
+const done = document.querySelector('#done');
+const today = '2026-12-11';
+const formatDate = value => new Date(value + 'T12:00:00').toLocaleDateString(undefined, {weekday:'short', month:'short', day:'numeric', year:'numeric'});
+function firstSaturday(value) {
+  const day = new Date(value + 'T12:00:00Z');
+  day.setUTCDate(day.getUTCDate() + (6 - day.getUTCDay()));
+  return day.toISOString().slice(0, 10);
+}
+date.min = today;
+date.value = today;
+function updatePreview() {
+  preview.textContent = date.value ? 'First planned run: ' + formatDate(firstSaturday(date.value)) + '.' : 'Choose a start date.';
+}
+updatePreview();
+date.addEventListener('change', updatePreview);
+document.querySelector('#choose').addEventListener('click', () => date.focus());
+function showRunning(startDate) {
+  const active = startDate === today;
+  const heading = document.querySelector('#week-title');
+  heading.textContent = active ? 'Running · Week 1 of 16' : 'Running progression';
+  document.querySelector('#week-status').textContent = startDate
+    ? (active ? 'Running started. First planned run: ' : 'Running starts ' + formatDate(startDate) + '. First planned run: ') + formatDate(firstSaturday(startDate)) + '.'
+    : 'Running has no start date.';
+  document.querySelector('#schedule-summary').textContent = startDate
+    ? 'First planned run: ' + formatDate(firstSaturday(startDate))
+    : 'Available once running starts';
+  document.querySelector('#run-heading').textContent = active ? 'Saturday · Treadmill run' : 'Saturday · Week 1 preview';
+  document.querySelector('#run-check').hidden = !active;
+  document.querySelector('#run-count').hidden = !active;
+  done.disabled = !active;
+  done.checked = false;
+  updateRunCount();
+  heading.focus();
+}
+document.querySelector('#start').addEventListener('submit', event => {
+  event.preventDefault();
+  confirmation.textContent = date.value === today ? 'Running started in this preview.' : 'Running scheduled in this preview.';
+  showRunning(date.value);
+});
+document.querySelector('#later').addEventListener('click', () => {
+  confirmation.textContent = 'Running is off. Your lifting split is active.';
+  showRunning(null);
+});
+function updateRunCount() {
+  document.querySelector('#run-count').textContent = done.checked ? '1 of 1 run' : '0 of 1 run';
+}
+done.addEventListener('change', updateRunCount);
+</script>
+</body>
+</html>

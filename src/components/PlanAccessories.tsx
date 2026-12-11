@@ -9,7 +9,7 @@ type Props = {
 
 function targetLabel({ target }: AccessoryItem): string {
   if (target.kind === "carry") return `${target.metres} m`;
-  const amount = target.kind === "hold" ? `${target.seconds} sec` : `${target.count} reps`;
+  const amount = target.kind === "hold" ? `${target.minimumSeconds ? `${target.minimumSeconds}–` : ""}${target.seconds} sec` : `${target.count} reps`;
   return target.perSide ? `${amount} per side` : amount;
 }
 
@@ -20,13 +20,13 @@ export function PlanAccessories({ items, placement, onToggle }: Props) {
   return (
     <View style={styles.section}>
       <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-      {onToggle && <Text style={styles.detail}>Optional · Keep the work light and controlled.</Text>}
+      {onToggle && <Text style={styles.detail}>Keep loads light and stop short of failure. Rest 60–90 seconds between controlled sets.</Text>}
       {visible.map((item) => {
         const target = targetLabel(item);
         const count = item.checks.filter(Boolean).length;
         return (
           <View key={item.id} style={styles.item}>
-            <Text style={styles.name}>{item.name}</Text>
+            <Text style={styles.name}>{item.name}{item.optional && " · Optional"}</Text>
             <Text style={styles.detail}>{onToggle ? `${item.sets} sets × ${target}` : `${count} of ${item.sets} sets · ${target}`}</Text>
             {onToggle && item.cue && <Text style={styles.detail}>{item.cue}</Text>}
             {onToggle && (

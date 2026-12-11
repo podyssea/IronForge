@@ -14,6 +14,8 @@ export type PlanEnrollment = {
   id: string;
   startedAt: string;
   startMonday: string;
+  runningStart?: string;
+  runningFinished?: true;
   endedAt?: string;
   endedWeek?: number;
   workoutIds: string[];
@@ -23,7 +25,7 @@ export type PlanEnrollment = {
 
 type AccessoryTarget =
   | { kind: "reps"; count: number; perSide?: true }
-  | { kind: "hold"; seconds: number; perSide?: true }
+  | { kind: "hold"; seconds: number; minimumSeconds?: number; perSide?: true }
   | { kind: "carry"; metres: number };
 type AccessoryPrescription = {
   id: string;
@@ -32,6 +34,7 @@ type AccessoryPrescription = {
   sets: number;
   target: AccessoryTarget;
   cue?: string;
+  optional?: true;
 };
 export type AccessoryItem = AccessoryPrescription & { checks: boolean[] };
 export type PlanWorkout = PlannedSessionRef & { slot: LiftSlot; items: AccessoryItem[] };
@@ -42,6 +45,7 @@ export type PlanRun = PlannedSessionRef & {
   stage: number;
   attempt: number;
   completed: boolean;
+  runningStart?: string;
   // These optional fields preserve data from older installations and backups.
   seconds?: number;
   metres?: number;
@@ -50,23 +54,22 @@ export type PlanRun = PlannedSessionRef & {
 export type HybridPlanState = { enrollments: PlanEnrollment[]; runs: PlanRun[] };
 
 const DAY_MS = 86_400_000;
-const POWER_REST = "Rest 60–120 seconds. Keep each rep controlled.";
 const ACCESSORIES: Record<LiftSlot, AccessoryPrescription[]> = {
   "monday-lift": [
-    { id: "landmine-push-press", name: "Landmine push press", placement: "before", sets: 3, target: { kind: "reps", count: 5 }, cue: `Light dumbbell push press is an alternative. ${POWER_REST}` },
+    { id: "landmine-push-press", name: "Landmine push press", placement: "before", sets: 3, target: { kind: "reps", count: 5 }, cue: "Rest 90 seconds. Use a light dumbbell push press if needed." },
   ],
   "tuesday-lift": [
-    { id: "low-box-jump", name: "Low box jump", placement: "before", sets: 3, target: { kind: "reps", count: 3 }, cue: `Use a low box and step down. ${POWER_REST}` },
+    { id: "low-box-jump", name: "Low box jump", placement: "before", sets: 3, target: { kind: "reps", count: 3 }, cue: "Rest 90–120 seconds. Step down after each jump." },
     { id: "lateral-lunge", name: "Lateral lunge", placement: "after", sets: 2, target: { kind: "reps", count: 6, perSide: true }, cue: "Use a controlled, pain-free range." },
   ],
   "thursday-lift": [
     { id: "pallof-press", name: "Pallof press", placement: "after", sets: 2, target: { kind: "reps", count: 10, perSide: true } },
-    { id: "copenhagen-plank", name: "Short-lever Copenhagen plank", placement: "after", sets: 2, target: { kind: "hold", seconds: 20, perSide: true } },
+    { id: "copenhagen-plank", name: "Short-lever Copenhagen plank", placement: "after", sets: 2, target: { kind: "hold", seconds: 20, minimumSeconds: 15, perSide: true } },
   ],
   "friday-lift": [
+    { id: "farmers-carry", name: "Farmer’s carry", placement: "after", sets: 2, target: { kind: "carry", metres: 30 } },
     { id: "cable-woodchop", name: "Cable woodchop", placement: "after", sets: 2, target: { kind: "reps", count: 10, perSide: true } },
-    { id: "farmers-carry", name: "Farmer’s carry", placement: "after", sets: 3, target: { kind: "carry", metres: 30 } },
-    { id: "hanging-knee-raise", name: "Hanging knee raise", placement: "after", sets: 2, target: { kind: "reps", count: 10 } },
+    { id: "hanging-knee-raise", name: "Hanging knee raise", optional: true, placement: "after", sets: 2, target: { kind: "reps", count: 10 } },
   ],
 };
 
@@ -83,19 +86,43 @@ export const SATURDAY_STAGES: SaturdayStage[] = [
   { workout: { continuousMinutes: 25 }, speed: "6.5–8" },
 ];
 
-export function wednesdayPrescription(stage: number): { workout: string; speed?: string } {
-  if (stage <= 2) return { workout: "Rest or walk 20–30 min" };
-  if (stage <= 4) return { workout: "30 sec jog / 2 min walk × 6", speed: "6–6.5" };
-  if (stage <= 6) return { workout: "2 min jog / 2 min walk × 5", speed: "6–7" };
-  return { workout: "15–20 min easy jog or run-walk", speed: "6.5–7" };
-}
-
 function localDayAsUTC(now: Date): number {
   return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
 function localMonday(now: Date): number {
   return localDayAsUTC(now) - ((now.getDay() + 6) % 7) * DAY_MS;
+}
+
+export function planLocalDate(now: Date): string {
+  return new Date(localDayAsUTC(now)).toISOString().slice(0, 10);
+}
+
+export function firstRunSaturday(start: string): string | undefined {
+  const day = new Date(start + "T00:00:00Z");
+  if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== start) return undefined;
+  day.setUTCDate(day.getUTCDate() + 6 - day.getUTCDay());
+  return day.toISOString().slice(0, 10);
+}
+
+export function scheduleRunning(enrollment: PlanEnrollment, start: string | undefined, now: Date): PlanEnrollment | null {
+  const today = planLocalDate(now);
+  if (enrollment.endedAt || (enrollment.runningStart && enrollment.runningStart <= today)) return null;
+  if (start !== undefined && (start < today || !firstRunSaturday(start))) return null;
+  return { ...enrollment, runningStart: start, stage: 1, attempt: 1 };
+}
+
+export function runningWeek(enrollment: PlanEnrollment, now: Date): number | undefined {
+  const start = enrollment.runningStart;
+  if (!start || start > planLocalDate(now)) return undefined;
+  const saturday = firstRunSaturday(start);
+  if (!saturday) return undefined;
+  const days = (localDayAsUTC(now) - Date.parse(saturday)) / DAY_MS;
+  return Math.max(1, Math.floor(days / 7) + 1);
+}
+
+export function runningPlanWeek(enrollment: PlanEnrollment, runs: PlanRun[]): number {
+  return (enrollment.stage - 1) * 2 + Math.min(1, primaryRunCount(enrollment, runs)) + 1;
 }
 
 export function createEnrollment(workoutIds: string[], now: Date): PlanEnrollment | null {
@@ -144,25 +171,25 @@ export function toggleAccessorySet(plan: PlanWorkout, itemId: string, index: num
   };
 }
 
-export function setPlanRunCompleted(enrollment: PlanEnrollment, runs: PlanRun[], slot: RunSlot, completed: boolean, now: Date): PlanRun[] | null {
-  if (enrollment.endedAt) return null;
-  const week = planWeek(enrollment, now);
-  const existing = runs.find((run) => run.enrollmentId === enrollment.id && run.week === week && run.slot === slot);
+export function setPlanRunCompleted(enrollment: PlanEnrollment, runs: PlanRun[], week: number, completed: boolean, now: Date): PlanRun[] | null {
+  if (enrollment.endedAt || enrollment.runningFinished || !enrollment.runningStart || runningWeek(enrollment, now) !== week) return null;
+  const { runningStart } = enrollment;
+  const existing = runs.find((run) => run.enrollmentId === enrollment.id && run.runningStart === runningStart && run.week === week);
   if ((existing?.completed ?? false) === completed) return runs;
+  if (existing?.completed && existing.attempt !== enrollment.attempt) return null;
   if (!completed) return runs.map((run) => run === existing ? { ...run, completed: false } : run);
-  if (slot === "wednesday-optional" && enrollment.stage <= 2) return null;
   const run: PlanRun = {
     ...existing,
-    id: existing?.id ?? `${enrollment.id}/${week}/${slot}`,
-    enrollmentId: enrollment.id, week, slot, completed: true,
-    date: new Date(localDayAsUTC(now)).toISOString().slice(0, 10), stage: enrollment.stage, attempt: enrollment.attempt,
+    id: existing?.id ?? `${enrollment.id}/running/${runningStart}/${week}`,
+    enrollmentId: enrollment.id, runningStart, week, slot: "saturday-primary", completed: true,
+    date: planLocalDate(now), stage: enrollment.stage, attempt: enrollment.attempt,
   };
   return existing ? runs.map((item) => item === existing ? run : item) : [...runs, run];
 }
 
 export function primaryRunCount(enrollment: PlanEnrollment, runs: PlanRun[]): number {
   return new Set(runs.filter((run) => run.completed && run.enrollmentId === enrollment.id && run.slot === "saturday-primary"
-    && run.stage === enrollment.stage && run.attempt === enrollment.attempt).map((run) => run.week)).size;
+    && run.runningStart === enrollment.runningStart && run.stage === enrollment.stage && run.attempt === enrollment.attempt).map((run) => run.week)).size;
 }
 
 export function advanceStage(enrollment: PlanEnrollment, runs: PlanRun[]): PlanEnrollment | null {
