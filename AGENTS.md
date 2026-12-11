@@ -296,6 +296,8 @@ Never claim tests passed unless they were executed.
 
 ### Before Making Changes
 
+Create mockups for every feature before implementation. Share them with the user for review before making code changes.
+
 1. Inspect relevant project files.
 2. Understand existing architecture.
 3. Identify affected models and services.
