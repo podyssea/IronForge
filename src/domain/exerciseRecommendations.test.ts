@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rankExerciseCandidates } from "./exerciseRecommendations";
+import { rankExerciseCandidates, searchExerciseNames } from "./exerciseRecommendations";
 
 describe("exercise replacement recommendations", () => {
   it("ranks explicit substitutions before compatible exercises and fallback", () => {
@@ -58,5 +58,24 @@ describe("exercise replacement recommendations", () => {
 
     expect(names).toEqual([...names].sort((left, right) => left.localeCompare(right)));
     expect(new Set(candidates.map((candidate) => candidate.exercise.id)).size).toBe(candidates.length);
+  });
+});
+
+
+describe("exercise replacement name search", () => {
+  it("opens without results and matches only contiguous phrases in exercise names", () => {
+    expect(searchExerciseNames({ search: "   " })).toEqual([]);
+    expect(searchExerciseNames({ search: "  INCLINE   DUMBBELL " }).some(({ id }) => id === "incline-dumbbell-bench-press")).toBe(true);
+    expect(searchExerciseNames({ search: "dumbbell incline" }).some(({ id }) => id === "incline-dumbbell-bench-press")).toBe(false);
+    expect(searchExerciseNames({ search: "chest" }).some(({ id }) => id === "barbell-bench")).toBe(false);
+  });
+
+  it("ranks full names first and respects replacement eligibility", () => {
+    const search = "incline dumbbell bench press";
+    expect(searchExerciseNames({ search })[0]?.id).toBe("incline-dumbbell-bench-press");
+    expect(searchExerciseNames({ search, currentExerciseId: "incline-dumbbell-bench-press" }).every(({ id }) => id !== "incline-dumbbell-bench-press")).toBe(true);
+    expect(searchExerciseNames({ search, workoutExerciseIds: ["incline-dumbbell-bench-press"] }).every(({ id }) => id !== "incline-dumbbell-bench-press")).toBe(true);
+    expect(searchExerciseNames({ search, excludedExerciseIds: ["incline-dumbbell-bench-press"] }).every(({ id }) => id !== "incline-dumbbell-bench-press")).toBe(true);
+    expect(searchExerciseNames({ search, availableEquipment: ["machine"] }).every(({ equipment }) => equipment.includes("machine"))).toBe(true);
   });
 });

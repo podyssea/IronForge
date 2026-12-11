@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IronForge · Change exercise mockup</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;font:16px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;background:#101310;color:#f2f4ef}
+body{max-width:430px;margin:32px auto;padding:0 16px}
+h1{font-size:26px;margin:12px 0 4px}
+p,small{color:#aab3a7;line-height:1.45}
+section{background:#191e19;border:1px solid #566052;border-radius:8px;padding:14px;margin:18px 0}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+button,input{font:inherit}
+button{cursor:pointer;color:#d8ff38;background:transparent;border:0;min-height:44px}
+input{width:100%;min-height:44px;background:#202620;border:1px solid #687663;border-radius:7px;padding:0 12px}
+#results button{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:52px;text-align:left;border-top:1px solid #333c31;color:#f2f4ef}
+#results button span:last-child{color:#d8ff38;font-size:22px;padding-left:10px}
+#status{font-size:13px}
+:focus-visible{outline:2px solid #d8ff38;outline-offset:3px}
+</style>
+<body>
+<h1>Change exercise</h1>
+<p id="exercise">Incline Machine Chest Press</p>
+<button id="open" type="button">Change exercise</button>
+<section id="picker" aria-label="Select replacement" hidden>
+<header><label for="search"><strong>Find a replacement</strong></label><button id="cancel" type="button">Cancel</button></header>
+<input id="search" type="search" placeholder="Search by exercise name" autocomplete="off" spellcheck="false">
+<p id="status" role="status"></p>
+<div id="results"></div>
+</section>
+<small>Try “incline”, “incline dumbbell”, or “dumbbell incline”. This mockup uses a small sample of the exercise library.</small>
+<script>
+const sample = ['Incline Barbell Bench Press', 'Incline Dumbbell Bench Press', 'Incline Machine Chest Press', 'Dumbbell Bench Press', 'Dumbbell Shoulder Press', 'Cable Chest Fly', 'Seated Cable Row'];
+const picker = document.querySelector('#picker');
+const input = document.querySelector('#search');
+const results = document.querySelector('#results');
+const status = document.querySelector('#status');
+const current = document.querySelector('#exercise');
+const open = document.querySelector('#open');
+const normalize = value => value.toLowerCase().replaceAll('-', ' ').trim().replaceAll(/\s+/g, ' ');
+function update() {
+  const query = normalize(input.value);
+  results.replaceChildren();
+  if (!query) {
+    status.textContent = 'Type an exercise name to see matches.';
+    return;
+  }
+  const matches = sample.filter(name => name !== current.textContent && normalize(name).includes(query))
+    .sort((a, b) => Number(normalize(b) === query) - Number(normalize(a) === query) || a.localeCompare(b));
+  status.textContent = matches.length ? matches.length + (matches.length === 1 ? ' match' : ' matches') : 'No matching exercise names. Try a shorter phrase.';
+  for (const name of matches) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    const label = document.createElement('span');
+    label.textContent = name;
+    const chevron = document.createElement('span');
+    chevron.textContent = '›';
+    chevron.setAttribute('aria-hidden', 'true');
+    row.append(label, chevron);
+    row.addEventListener('click', () => { current.textContent = name; close(); });
+    results.append(row);
+  }
+}
+function close() {
+  picker.hidden = true;
+  open.hidden = false;
+  open.focus();
+}
+open.addEventListener('click', () => {
+  picker.hidden = false;
+  open.hidden = true;
+  input.value = '';
+  update();
+  input.focus();
+});
+document.querySelector('#cancel').addEventListener('click', close);
+input.addEventListener('input', update);
+</script>
+</body>
+</html>
