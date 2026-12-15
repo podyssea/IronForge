@@ -344,6 +344,13 @@ Create mockups for every feature before implementation. Share them with the user
 - Avoid unrelated formatting changes.
 - Review diffs before completing tasks.
 
+When the user says “commit push and merge”, follow these steps in order:
+
+1. Create a new branch and commit the requested changes on it with an appropriate commit message.
+2. Push the branch to the remote.
+3. Merge the branch into `master`.
+4. Push the same branch to the remote again after the merge.
+
 ## 16. Prohibited Practices
 
 AI agents must never:

@@ -2,38 +2,29 @@ import { useEffect, useState } from "react";
 import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import {
   LIFT_SLOTS, SATURDAY_STAGES, completedPlanLiftSlots, firstRunSaturday, planLocalDate, planWeek, primaryRunCount, runningPlanWeek, runningWeek,
-  type HybridPlanState, type PlanEnrollment, type PlanRun,
+  type PlanEnrollment, type PlanRun,
 } from "../domain/hybridPlan";
 import { NumberPicker } from "../components/NumberPicker";
 import type { SessionRecord, Workout } from "../domain/training";
 
 type Props = {
-  plan: HybridPlanState;
+  enrollment?: PlanEnrollment;
+  runs: PlanRun[];
   workouts: Workout[];
   records: SessionRecord[];
-  onActivate: (workoutIds: string[]) => Promise<boolean>;
-  onRemap: (workoutIds: string[]) => Promise<boolean>;
   onOpenWorkout: (workoutId: string) => void;
   saving: boolean;
   onRunCompletion: (week: number, completed: boolean) => Promise<boolean>;
   onScheduleRunning: (date: string | undefined) => Promise<boolean>;
   onFinishRunning: () => void;
-  onEnd: () => void;
   onAdvance: () => void;
   onReturnToStage: (stage: number) => void;
 };
 
-function workoutTitle(workout: Workout): string {
-  return workout.title.split(" · ").at(-1) ?? workout.title;
-}
-
 export function HybridPlanScreen(props: Props) {
-  const { plan, records, workouts } = props;
+  const { enrollment, records, workouts } = props;
   const [now, setNow] = useState(() => new Date());
-  const [archiveId, setArchiveId] = useState<string>();
-  const [showArchive, setShowArchive] = useState(false);
   const [selectedWeek, setSelectedWeek] = useState<number>();
-  const [remapping, setRemapping] = useState(false);
 
   useEffect(() => {
     const refresh = () => setNow(new Date());
@@ -42,78 +33,33 @@ export function HybridPlanScreen(props: Props) {
     return () => { clearInterval(timer); subscription.remove(); };
   }, []);
 
-  const active = plan.enrollments.find((entry) => !entry.endedAt);
-  const archived = plan.enrollments.filter((entry) => entry.endedAt).reverse();
-  const enrollment = archiveId ? archived.find((entry) => entry.id === archiveId) : active;
-  const canEdit = Boolean(enrollment && !enrollment.endedAt);
-  const lastWeek = enrollment ? enrollment.endedWeek ?? planWeek(enrollment, now) : 1;
+  const lastWeek = enrollment ? planWeek(enrollment, now) : 1;
   const week = Math.min(selectedWeek ?? lastWeek, lastWeek);
-  const current = Boolean(canEdit && week === lastWeek);
-  const enrollmentRuns = plan.runs.filter((run) => run.enrollmentId === enrollment?.id && run.completed);
+  const current = week === lastWeek;
   const weekLifts = enrollment ? completedPlanLiftSlots(enrollment.id, week, records) : new Set();
-  const missingWorkout = enrollment?.workoutIds.some((id) => !workouts.some((workout) => workout.id === id));
-  const showEnrollmentChooser = () => {
-    setArchiveId(undefined);
-    setSelectedWeek(undefined);
-    setShowArchive(true);
-  };
+  const liftRows = LIFT_SLOTS.map((slot, index) => <LiftRow key={slot.id} label={slot.label}
+    workout={workouts.find((workout) => workout.id === enrollment?.workoutIds[index])}
+    complete={weekLifts.has(slot.id)} canOpen={current} onOpen={props.onOpenWorkout} />);
 
   return (
     <View style={styles.page}>
       <Text accessibilityRole="header" style={styles.title}>Hypertrophy &amp; athleticism</Text>
-      {showArchive ? (
-        <View style={styles.card}>
-          <Text accessibilityRole="header" style={styles.heading}>Past plans</Text>
-          {archived.map((entry) => (
-            <Action key={entry.id} label={`Plan started ${new Date(entry.startedAt).toLocaleDateString()}`} onPress={() => {
-              setArchiveId(entry.id);
-              setShowArchive(false);
-              setSelectedWeek(undefined);
-            }} />
-          ))}
-          <Action label="Back to plan" onPress={() => setShowArchive(false)} />
+      <View style={styles.weekBar}>
+        <Action label="‹" accessibilityLabel="Previous week" disabled={week <= 1} onPress={() => setSelectedWeek(week - 1)} />
+        <View style={styles.weekTitle}>
+          <Text accessibilityRole="header" style={styles.heading}>Lifting week {week}</Text>
+          <Text style={styles.copy}>{current ? "Current week" : "Past week"}</Text>
+          <Text style={[weekLifts.size === LIFT_SLOTS.length ? styles.done : styles.copy, styles.weekCount]}>
+            {weekLifts.size} of {LIFT_SLOTS.length} lifting workouts complete
+          </Text>
         </View>
-      ) : !enrollment ? (
-        <>
-          <Text style={styles.copy}>Link your four-day lifting split. You can choose when to start running separately.</Text>
-          <MappingEditor workouts={workouts} ids={workouts.map((workout) => workout.id)} action="Use this lifting split" onSave={props.onActivate} />
-          <RunningPreview />
-          {archived.length > 0 && <Action label="Past plans" onPress={showEnrollmentChooser} />}
-        </>
-      ) : (
-        <>
-          {enrollment.endedAt && <Action label={active ? "Back to active plan" : "Back to plan setup"} onPress={() => { setArchiveId(undefined); setSelectedWeek(undefined); }} />}
-          <View style={styles.weekBar}>
-            <Action label="‹" accessibilityLabel="Previous week" disabled={week <= 1} onPress={() => setSelectedWeek(week - 1)} />
-            <View style={styles.weekTitle}>
-              <Text accessibilityRole="header" style={styles.heading}>Lifting week {week}</Text>
-              <Text style={styles.copy}>{current ? "Current week" : enrollment.endedAt ? "Past plan" : "Past week"}</Text>
-              <Text style={[weekLifts.size === LIFT_SLOTS.length ? styles.done : styles.copy, styles.weekCount]}>
-                {weekLifts.size} of {LIFT_SLOTS.length} lifting workouts complete
-              </Text>
-            </View>
-            <Action label="›" accessibilityLabel="Next week" disabled={week >= lastWeek} onPress={() => setSelectedWeek(week + 1 === lastWeek ? undefined : week + 1)} />
-          </View>
-          {remapping && canEdit && <MappingEditor workouts={workouts} ids={enrollment.workoutIds} action="Save workout mapping" onSave={async (ids) => {
-            const saved = await props.onRemap(ids);
-            if (saved) setRemapping(false);
-            return saved;
-          }} onCancel={() => setRemapping(false)} />}
-          {missingWorkout && canEdit && !remapping && <Action label="Reassign missing workouts" onPress={() => setRemapping(true)} />}
-          {LIFT_SLOTS.slice(0, 2).map((slot, index) => <LiftRow key={slot.id} label={slot.label}
-            workout={workouts.find((workout) => workout.id === enrollment.workoutIds[index])}
-            complete={weekLifts.has(slot.id)} canOpen={current} onOpen={props.onOpenWorkout} />)}
-          <View style={styles.card}><Text style={styles.heading}>Wednesday · Recovery</Text><Text style={styles.copy}>Optional relaxed walk or mobility</Text></View>
-          {LIFT_SLOTS.slice(2).map((slot, index) => <LiftRow key={slot.id} label={slot.label}
-            workout={workouts.find((workout) => workout.id === enrollment.workoutIds[index + 2])}
-            complete={weekLifts.has(slot.id)} canOpen={current} onOpen={props.onOpenWorkout} />)}
-          {canEdit && <RunningSection key={enrollment.id} enrollment={enrollment} runs={plan.runs} now={now} {...props} />}
-          <View style={styles.card}><Text style={styles.heading}>Sunday · Recovery</Text><Text style={styles.copy}>Rest from structured training</Text></View>
-          {!canEdit && enrollmentRuns.length > 0 && <RunHistory runs={enrollmentRuns} />}
-          {current && <Action label="End lifting plan" onPress={props.onEnd} />}
-          {archived.length > 0 && <Action label="Past plans" onPress={showEnrollmentChooser} />}
-        </>
-      )}
+        <Action label="›" accessibilityLabel="Next week" disabled={current} onPress={() => setSelectedWeek(week + 1 === lastWeek ? undefined : week + 1)} />
+      </View>
+      {liftRows.slice(0, 2)}
+      <View style={styles.card}><Text style={styles.heading}>Wednesday · Recovery</Text><Text style={styles.copy}>Optional relaxed walk or mobility</Text></View>
+      {liftRows.slice(2)}
+      {enrollment && <RunningSection key={enrollment.id} {...props} enrollment={enrollment} now={now} />}
+      <View style={styles.card}><Text style={styles.heading}>Sunday · Recovery</Text><Text style={styles.copy}>Rest from structured training</Text></View>
     </View>
   );
 }
@@ -122,39 +68,9 @@ function LiftRow({ label, workout, complete, canOpen, onOpen }: { label: string;
   const status = complete ? "Completed" : !canOpen ? "No workout logged" : workout ? "Planned" : "Workout unavailable";
   return (
     <View style={styles.card}>
-      <Text accessibilityRole="header" style={styles.heading}>{label}{workout ? ` · ${workoutTitle(workout)}` : ""}</Text>
+      <Text accessibilityRole="header" style={styles.heading}>{label}</Text>
       <Text style={complete ? styles.done : styles.copy}>{status}</Text>
       {canOpen && workout && <Action label="Open workout" accessibilityLabel={`Open ${label} workout`} onPress={() => onOpen(workout.id)} />}
-    </View>
-  );
-}
-
-function MappingEditor({ workouts, ids, action, onSave, onCancel }: { workouts: Workout[]; ids: string[]; action: string; onSave: (ids: string[]) => Promise<boolean>; onCancel?: () => void }) {
-  const [mapping, setMapping] = useState(() => [...ids]);
-  const [editing, setEditing] = useState<number>();
-  const valid = mapping.length === LIFT_SLOTS.length && new Set(mapping).size === LIFT_SLOTS.length
-    && mapping.every((id) => workouts.some((workout) => workout.id === id));
-  return (
-    <View style={styles.card}>
-      {LIFT_SLOTS.map((slot, index) => {
-        const workout = workouts.find((item) => item.id === mapping[index]);
-        return <View key={slot.id}>
-          <Action label={`${slot.label} · ${workout ? workoutTitle(workout) : "Choose workout"}`} expanded={editing === index}
-            onPress={() => setEditing(editing === index ? undefined : index)} />
-          {editing === index && <View style={styles.dropdownOptions}>
-            {workouts.map((option) => <Action key={option.id} label={workoutTitle(option)} selected={mapping[index] === option.id} onPress={() => {
-              const next = [...mapping];
-              const other = next.indexOf(option.id);
-              if (other >= 0) next[other] = next[index];
-              next[index] = option.id;
-              setMapping(next);
-              setEditing(undefined);
-            }} />)}
-          </View>}
-        </View>;
-      })}
-      <Action label={action} onPress={() => void onSave(mapping)} primary disabled={!valid} />
-      {onCancel && <Action label="Cancel" onPress={onCancel} />}
     </View>
   );
 }
@@ -230,8 +146,8 @@ function RunningSection({ enrollment, runs, now, saving, onScheduleRunning, onRu
   const firstRun = start && firstRunSaturday(start);
   const previewSaturday = date && firstRunSaturday(date);
   const week = runningWeek(enrollment, now);
-  const logged = runs.filter((run) => run.enrollmentId === enrollment.id && run.completed);
-  const currentRun = start && logged.find((run) => run.runningStart === start && run.week === week);
+  const logged = runs.filter((run) => run.completed);
+  const currentRun = start && logged.find((run) => run.enrollmentId === enrollment.id && run.runningStart === start && run.week === week);
   const checked = Boolean(currentRun);
   const loggedInEarlierStage = Boolean(currentRun && currentRun.attempt !== enrollment.attempt);
   const runsBeforeCurrent = currentRun ? runs.filter((run) => run !== currentRun) : runs;
@@ -298,13 +214,13 @@ function formatInterval(seconds: number): string {
   return seconds < 60 ? `${seconds} sec` : `${seconds / 60} min`;
 }
 
-function Action({ label, onPress, accessibilityLabel, disabled, primary, expanded, selected }: {
-  label: string; onPress: () => void; accessibilityLabel?: string; disabled?: boolean; primary?: boolean; expanded?: boolean; selected?: boolean;
+function Action({ label, onPress, accessibilityLabel, disabled, primary, expanded }: {
+  label: string; onPress: () => void; accessibilityLabel?: string; disabled?: boolean; primary?: boolean; expanded?: boolean;
 }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled, expanded, selected }}
-      disabled={disabled} onPress={onPress} style={[styles.action, primary && styles.primary, selected && styles.selected, disabled && styles.disabled]}>
-      <Text style={[styles.actionText, primary && styles.primaryText]}>{selected && "✓ "}{label}{expanded !== undefined && (expanded ? "  ⌃" : "  ⌄")}</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled, expanded }}
+      disabled={disabled} onPress={onPress} style={[styles.action, primary && styles.primary, disabled && styles.disabled]}>
+      <Text style={[styles.actionText, primary && styles.primaryText]}>{label}{expanded !== undefined && (expanded ? "  ⌃" : "  ⌄")}</Text>
     </Pressable>
   );
 }
@@ -328,7 +244,6 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.45 },
   actionText: { color: "#f2f4ef", fontSize: 15, fontWeight: "700", textAlign: "center" },
   primaryText: { color: "#15190f" },
-  dropdownOptions: { gap: 4, paddingLeft: 12, marginVertical: 6 },
   runCheck: { minHeight: 48, paddingVertical: 8, paddingHorizontal: 10, borderWidth: 1, borderColor: "#768171", borderRadius: 6, flexDirection: "row", alignItems: "center", gap: 10 },
   checkMark: { width: 24, height: 24, borderRadius: 4, borderWidth: 1, borderColor: "#aab3a7", alignItems: "center", justifyContent: "center" },
   checkMarkDone: { backgroundColor: "#d8ff38", borderColor: "#d8ff38" },

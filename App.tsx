@@ -7,7 +7,7 @@ import { deleteSessionRecord, renameSessionExercise } from "./src/domain/session
 import { HistoryScreen } from "./src/screens/HistoryScreen";
 import { HybridPlanScreen } from "./src/screens/HybridPlanScreen";
 import { WorkoutScreen } from "./src/screens/WorkoutScreen";
-import { advanceStage, assignPlanWorkout, createEnrollment, creditBackfilledWorkout, planWeek, primaryRunCount, returnToStage, scheduleRunning, SATURDAY_STAGES, setPlanRunCompleted, toggleAccessorySet, type HybridPlanState, type PlanEnrollment } from "./src/domain/hybridPlan";
+import { advanceStage, assignPlanWorkout, creditBackfilledWorkout, ensureLiftingPlan, primaryRunCount, returnToStage, scheduleRunning, SATURDAY_STAGES, setPlanRunCompleted, toggleAccessorySet, type HybridPlanState, type PlanEnrollment } from "./src/domain/hybridPlan";
 import { AppState, loadAppState, saveAppState } from "./src/storage/appStorage";
 import { AppSettings, DEFAULT_APP_SETTINGS, normalizeProgramPreferences, PreviousRoutine, ProgramPreferences } from "./src/storage/migrations";
 import { CoachingDecision, CoachingProfile, DEFAULT_COACHING_PROFILE, fixedTrainingProfile } from "./src/domain/coaching";
@@ -62,10 +62,12 @@ export default function App() {
 
   useEffect(() => {
     loadAppState().then((state) => {
-      setWorkouts(fillManualSplitDays(state.workouts));
+      const loadedWorkouts = fillManualSplitDays(state.workouts);
+      setWorkouts(loadedWorkouts);
       setTemporaryPlans(state.temporaryPlans);
       setPreviousRoutine(state.previousRoutine);
-      setHybridPlan(state.hybridPlan ?? EMPTY_HYBRID_PLAN);
+      const workoutIds = loadedWorkouts.slice(0, MANUAL_SPLIT_DAY_COUNT).map((day) => day.id);
+      setHybridPlan(ensureLiftingPlan(state.hybridPlan ?? EMPTY_HYBRID_PLAN, workoutIds, new Date()));
       const sortedRecords = sortSessionRecords(state.records);
       recordsRef.current = sortedRecords;
       setRecords(sortedRecords);
@@ -82,6 +84,7 @@ export default function App() {
     }).catch((error: unknown) => {
       console.warn("GymJournal: unable to load saved data.", error);
       setStorageError("Saved data could not be loaded. Using the default routine.");
+      setHybridPlan(ensureLiftingPlan(EMPTY_HYBRID_PLAN, initialFourDaySplit().map((day) => day.id), new Date()));
       setLoaded(true);
     });
   }, []);
@@ -437,19 +440,6 @@ export default function App() {
     return savePlan({ ...hybridPlan, enrollments: hybridPlan.enrollments.map((entry) => entry.id === next.id ? next : entry) });
   }
 
-  async function activatePlan(workoutIds: string[]) {
-    if (planEnrollment || !workoutIds.every((id) => visibleWorkouts.some((workoutDay) => workoutDay.id === id))) return false;
-    const enrollment = createEnrollment(workoutIds, new Date());
-    if (!enrollment) return false;
-    return savePlan({ ...hybridPlan, enrollments: [...hybridPlan.enrollments, enrollment] });
-  }
-
-  async function remapPlan(workoutIds: string[]) {
-    if (!planEnrollment || !workoutIds.every((id) => visibleWorkouts.some((workoutDay) => workoutDay.id === id))) return false;
-    if (!createEnrollment(workoutIds, new Date())) return false;
-    return saveEnrollment({ ...planEnrollment, workoutIds });
-  }
-
   function openPlanWorkout(workoutId: string) {
     if (saveInProgress.current) return;
     if (activeSession && activeSession.workoutId !== workoutId) {
@@ -500,17 +490,6 @@ export default function App() {
     void saveEnrollment({ ...planEnrollment, runningFinished: true });
   }
 
-  function endPlan() {
-    if (!planEnrollment) return;
-    Alert.alert("End this lifting plan?", "You can review your logged activity in Past plans.", [
-      { text: "Keep plan", style: "cancel" },
-      { text: "End plan", style: "destructive", onPress: () => {
-        const now = new Date();
-        void saveEnrollment({ ...planEnrollment, endedAt: now.toISOString(), endedWeek: planWeek(planEnrollment, now) });
-      } },
-    ]);
-  }
-
   function selectView(nextView: AppView) {
     if (saveInProgress.current) return;
     const change = () => {
@@ -539,7 +518,7 @@ export default function App() {
       scrollEventThrottle={16} contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
       {storageError && <View style={styles.storageError}><Text style={styles.storageErrorText}>{storageError}</Text></View>}
       <View style={styles.viewTabs}>{APP_VIEWS.map((item) => <Pressable key={item} accessibilityRole="tab" accessibilityState={{ selected: view === item }} onPress={() => selectView(item)} style={[styles.viewTab, view === item && styles.viewTabActive]}><Text style={[styles.viewTabText, view === item && styles.viewTabTextActive]}>{item.toUpperCase()}</Text></Pressable>)}</View>
-      {view === "plan" ? <HybridPlanScreen plan={hybridPlan} workouts={visibleWorkouts} records={records} onActivate={activatePlan} onRemap={remapPlan} onOpenWorkout={openPlanWorkout} saving={saving} onRunCompletion={saveRunCompletion} onScheduleRunning={saveRunningStart} onFinishRunning={finishRunning} onAdvance={advancePlanStage} onReturnToStage={returnToPlanStage} onEnd={endPlan} /> : view === "history" ? <HistoryScreen records={records} workouts={visibleWorkouts} activeSessionExists={Boolean(activeSession)} storageError={storageError} onSaveBackfill={saveBackfill} onBackfillStateChange={setBackfillNavigation} onRequestScrollTop={() => workoutScroll.current?.scrollTo({ y: 0, animated: false })} onReturnToActiveWorkout={() => selectView("log")} weightUnit={settings.weightUnit} onRepeat={repeatWorkout} onUpdateNotes={updateRecordNotes} onUpdateExerciseName={updateRecordExerciseName} onDelete={(recordId) => setRecords((current) => deleteSessionRecord(current, recordId))} /> : <WorkoutScreen workouts={visibleWorkouts} selectedWorkoutIndex={activeSession ? visibleWorkouts.findIndex((day) => day.id === activeSession.workoutId) : selectedWorkoutIndex} displayedWorkout={displayedWorkout} activeSession={activeSession} deloadEnabled={deloadWorkoutIds.has(workout.id)} onDeloadToggle={toggleDeload} onSelect={setSelected} onBegin={beginWorkout} onEditRoutine={editRoutine} setupScroll={routineScroll} onSetChange={updateSet} onFinish={finishWorkout} onAccessoryToggle={togglePlanSet} onCancel={cancelWorkout} onReplaceExercise={openReplacement} replacementExerciseId={replacementExerciseId} preferredExerciseIds={coachingProfile.preferredExerciseIds} onChooseReplacement={chooseReplacement} onCancelReplacement={() => setReplacementExerciseId(null)} onRemoveExercise={requestExerciseRemoval} onAddExercise={openExerciseAddition} addingExercise={addingExercise} onChooseAddition={chooseAddition} onCancelAddition={() => setAddingExercise(false)} onLoadingType={setLoadingType} onAddSet={addExerciseSet} onRemoveSet={removeExerciseSet} onMoveExercise={moveExercise} onNotesChange={(notes) => setActiveSession((current) => current ? { ...current, notes } : current)} weightUnit={settings.weightUnit} defaultRestSeconds={settings.defaultRestSeconds} onFocusedExerciseChange={focusExercise} onExerciseLayout={registerExerciseLayout} onWorkingLoadChange={setThreeByThreeWorkingLoad} onSummaryChange={changeExerciseSummary} onSummaryComplete={finishExerciseSummary} onSummaryReopen={reopenSummary} />}
+      {view === "plan" ? <HybridPlanScreen enrollment={planEnrollment} runs={hybridPlan.runs} workouts={visibleWorkouts} records={records} onOpenWorkout={openPlanWorkout} saving={saving} onRunCompletion={saveRunCompletion} onScheduleRunning={saveRunningStart} onFinishRunning={finishRunning} onAdvance={advancePlanStage} onReturnToStage={returnToPlanStage} /> : view === "history" ? <HistoryScreen records={records} workouts={visibleWorkouts} activeSessionExists={Boolean(activeSession)} storageError={storageError} onSaveBackfill={saveBackfill} onBackfillStateChange={setBackfillNavigation} onRequestScrollTop={() => workoutScroll.current?.scrollTo({ y: 0, animated: false })} onReturnToActiveWorkout={() => selectView("log")} weightUnit={settings.weightUnit} onRepeat={repeatWorkout} onUpdateNotes={updateRecordNotes} onUpdateExerciseName={updateRecordExerciseName} onDelete={(recordId) => setRecords((current) => deleteSessionRecord(current, recordId))} /> : <WorkoutScreen workouts={visibleWorkouts} selectedWorkoutIndex={activeSession ? visibleWorkouts.findIndex((day) => day.id === activeSession.workoutId) : selectedWorkoutIndex} displayedWorkout={displayedWorkout} activeSession={activeSession} deloadEnabled={deloadWorkoutIds.has(workout.id)} onDeloadToggle={toggleDeload} onSelect={setSelected} onBegin={beginWorkout} onEditRoutine={editRoutine} setupScroll={routineScroll} onSetChange={updateSet} onFinish={finishWorkout} onAccessoryToggle={togglePlanSet} onCancel={cancelWorkout} onReplaceExercise={openReplacement} replacementExerciseId={replacementExerciseId} preferredExerciseIds={coachingProfile.preferredExerciseIds} onChooseReplacement={chooseReplacement} onCancelReplacement={() => setReplacementExerciseId(null)} onRemoveExercise={requestExerciseRemoval} onAddExercise={openExerciseAddition} addingExercise={addingExercise} onChooseAddition={chooseAddition} onCancelAddition={() => setAddingExercise(false)} onLoadingType={setLoadingType} onAddSet={addExerciseSet} onRemoveSet={removeExerciseSet} onMoveExercise={moveExercise} onNotesChange={(notes) => setActiveSession((current) => current ? { ...current, notes } : current)} weightUnit={settings.weightUnit} defaultRestSeconds={settings.defaultRestSeconds} onFocusedExerciseChange={focusExercise} onExerciseLayout={registerExerciseLayout} onWorkingLoadChange={setThreeByThreeWorkingLoad} onSummaryChange={changeExerciseSummary} onSummaryComplete={finishExerciseSummary} onSummaryReopen={reopenSummary} />}
     </ScrollView>
     </KeyboardAvoidingView>
   </SafeAreaView>;
