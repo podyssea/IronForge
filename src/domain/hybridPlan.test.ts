@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advanceStage, assignPlanWorkout, completedPlanLiftSlots, createEnrollment, creditBackfilledWorkout, setPlanRunCompleted, planWeek, primaryRunCount, returnToStage, toggleAccessorySet, firstRunSaturday, runningWeek, runningPlanWeek, scheduleRunning, type PlanRun } from "./hybridPlan";
+import { advanceStage, assignPlanWorkout, completedPlanLiftSlots, createEnrollment, creditBackfilledWorkout, ensureLiftingPlan, setPlanRunCompleted, planWeek, primaryRunCount, returnToStage, toggleAccessorySet, firstRunSaturday, runningWeek, runningPlanWeek, scheduleRunning, type PlanRun } from "./hybridPlan";
 import { initialFourDaySplit, completeActiveSession, startExerciseSummarySession, applySessionPerformance } from "./training";
 import { createWorkoutBackfillDraft, finalizeWorkoutBackfill, parsePastCalendarDate } from "./workoutBackfill";
 
@@ -11,6 +11,29 @@ const enrollment = createEnrollment(workouts.map((workout) => workout.id), monda
 if (!enrollment) throw new Error("Four distinct workout IDs are required.");
 
 describe("hypertrophy and running plan", () => {
+  it("creates and retains a lifting plan automatically", () => {
+    const ids = workouts.map((workout) => workout.id);
+    const plan = ensureLiftingPlan({ enrollments: [], runs: [] }, ids, monday);
+    expect(plan.enrollments).toEqual([enrollment]);
+    expect(ensureLiftingPlan(plan, ids, nextMonday)).toBe(plan);
+    expect(planWeek(plan.enrollments[0], nextMonday)).toBe(2);
+  });
+
+  it("resumes the latest ended plan and keeps its week, running progress, and day order", () => {
+    const ids = workouts.map((workout) => workout.id);
+    const older = { ...enrollment, id: "older", endedAt: monday.toISOString(), endedWeek: 1 };
+    const ended = {
+      ...enrollment, endedAt: nextMonday.toISOString(), endedWeek: 2,
+      workoutIds: [ids[1], ids[0], "missing-workout", ids[3]], runningStart: "2026-12-07", stage: 2,
+    };
+    const plan = ensureLiftingPlan({ enrollments: [older, ended], runs: [] }, ids, followingMonday);
+    const resumed = plan.enrollments[1];
+    expect(plan.enrollments[0]).toBe(older);
+    expect(resumed).toEqual({ ...enrollment, workoutIds: [ids[1], ids[0], ids[2], ids[3]], runningStart: "2026-12-07", stage: 2 });
+    expect(planWeek(resumed, followingMonday)).toBe(3);
+    expect(assignPlanWorkout(resumed, ids[1], followingMonday)?.slot).toBe("monday-lift");
+  });
+
   it("uses local Monday weeks and assigns lifting by stable ID", () => {
     expect(planWeek(enrollment, new Date(2026, 11, 13, 23, 59))).toBe(1);
     expect(planWeek(enrollment, nextMonday)).toBe(2);

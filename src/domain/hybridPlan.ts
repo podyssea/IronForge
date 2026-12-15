@@ -1,10 +1,10 @@
 import type { SessionRecord } from "./training";
 
 export const LIFT_SLOTS = [
-  { id: "monday-lift", label: "Monday" },
-  { id: "tuesday-lift", label: "Tuesday" },
-  { id: "thursday-lift", label: "Thursday" },
-  { id: "friday-lift", label: "Friday" },
+  { id: "monday-lift", label: "Day 1" },
+  { id: "tuesday-lift", label: "Day 2" },
+  { id: "thursday-lift", label: "Day 3" },
+  { id: "friday-lift", label: "Day 4" },
 ] as const;
 export type LiftSlot = typeof LIFT_SLOTS[number]["id"];
 export type RunSlot = "saturday-primary" | "wednesday-optional";
@@ -129,6 +129,24 @@ export function createEnrollment(workoutIds: string[], now: Date): PlanEnrollmen
   if (workoutIds.length !== LIFT_SLOTS.length || !workoutIds.every(Boolean) || new Set(workoutIds).size !== LIFT_SLOTS.length) return null;
   const startedAt = now.toISOString();
   return { id: `hybrid-${startedAt}`, startedAt, startMonday: new Date(localMonday(now)).toISOString().slice(0, 10), workoutIds: [...workoutIds], stage: 1, attempt: 1 };
+}
+
+export function ensureLiftingPlan(plan: HybridPlanState, workoutIds: string[], now: Date): HybridPlanState {
+  const enrollment = plan.enrollments.find((entry) => !entry.endedAt) ?? plan.enrollments.at(-1);
+  if (!enrollment) {
+    const created = createEnrollment(workoutIds, now);
+    return created ? { ...plan, enrollments: [created] } : plan;
+  }
+
+  const availableIds = new Set(workoutIds.filter(Boolean));
+  const unusedIds = [...availableIds].filter((id) => !enrollment.workoutIds.includes(id));
+  const mapping = enrollment.workoutIds.map((id) => availableIds.has(id) ? id : unusedIds.shift() ?? id);
+  if (!enrollment.endedAt && mapping.every((id, index) => id === enrollment.workoutIds[index])) return plan;
+
+  const resumed: PlanEnrollment = { ...enrollment, workoutIds: mapping };
+  delete resumed.endedAt;
+  delete resumed.endedWeek;
+  return { ...plan, enrollments: plan.enrollments.map((entry) => entry === enrollment ? resumed : entry) };
 }
 
 export function planWeek(enrollment: PlanEnrollment, now: Date): number {
